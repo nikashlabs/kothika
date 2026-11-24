@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -90,6 +91,8 @@ fun RecordCircle(
     val tap by rememberUpdatedState(onTap)
     val holdDone by rememberUpdatedState(onHoldComplete)
     val canHold = onHoldComplete != null
+    // True only while the ring is filling (not during the short pre-delay, not while it rewinds).
+    val holding = hold.value > 0f && hold.targetValue == 1f
 
     val tapLabel = when (mode) {
         CircleMode.Idle -> "Start recording"
@@ -171,10 +174,12 @@ fun RecordCircle(
             }
         }
         Icon(
-            imageVector = when (mode) {
-                CircleMode.Idle -> Icons.Rounded.Mic
-                CircleMode.Recording -> Icons.Rounded.Pause
-                CircleMode.Paused -> Icons.Rounded.PlayArrow
+            imageVector = when {
+                // While a hold is filling the ring, show what letting it complete will do.
+                holding -> Icons.Rounded.Stop
+                mode == CircleMode.Idle -> Icons.Rounded.Mic
+                mode == CircleMode.Recording -> Icons.Rounded.Pause
+                else -> Icons.Rounded.PlayArrow
             },
             contentDescription = null,
             tint = if (mode == CircleMode.Recording) Color.Black else MaterialTheme.colorScheme.onBackground,
