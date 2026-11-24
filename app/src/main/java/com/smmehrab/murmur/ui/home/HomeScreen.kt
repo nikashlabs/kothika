@@ -7,27 +7,21 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -136,10 +130,7 @@ fun HomeScreen(onOpenEntries: () -> Unit) {
             Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
                 when (mode) {
                     CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
-                    CircleMode.Paused -> PausedControls(
-                        onStop = { RecordingService.stop(context) },
-                        onResume = { RecordingService.resume(context) },
-                    )
+                    CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
                     CircleMode.Idle -> if (micDenied) MicDenied(onOpenSettings = {
                         context.startActivity(
                             Intent(
@@ -161,23 +152,6 @@ private fun Hint(text: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-private fun PausedControls(onStop: () -> Unit, onResume: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Hint("Paused")
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            OutlinedIconButton(onClick = onStop, border = border, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Rounded.Stop, contentDescription = "Stop and save")
-            }
-            OutlinedIconButton(onClick = onResume, border = border, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume")
-            }
-        }
-    }
 }
 
 @Composable
