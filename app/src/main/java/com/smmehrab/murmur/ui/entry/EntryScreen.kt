@@ -306,12 +306,6 @@ private fun TitleBlock(
 /** Placeholder until transcription ships (Phase 2). */
 @Composable
 private fun TranscriptionSection() {
-    Text(
-        "Transcription",
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(12.dp))
     Box(
         modifier = Modifier
             .fillMaxWidth()
