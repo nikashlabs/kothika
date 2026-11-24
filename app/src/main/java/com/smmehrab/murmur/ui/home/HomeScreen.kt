@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smmehrab.murmur.recording.RecState
@@ -67,7 +68,7 @@ import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.theme.PanelColor
 import kotlinx.coroutines.delay
 
-private val PANEL_HEADER = 64.dp
+private val PANEL_HEADER = 76.dp
 private const val SWIPE_UP_DP = 48
 
 /**
@@ -158,11 +159,12 @@ private fun PanelHeader(expanded: Boolean, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(2.dp))
                 .background(MaterialTheme.colorScheme.outline),
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
+        // Doubles as the app's name and the way into the list.
         Text(
-            "Murmurs",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "Murmur",
+            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.onBackground,
         )
     }
 }
