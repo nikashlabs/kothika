@@ -1,6 +1,17 @@
 package com.smmehrab.murmur.ui.entry
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.smmehrab.murmur.ui.TitleEditor
+import com.smmehrab.murmur.ui.titleOrDefault
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +86,8 @@ fun EntryScreen(entryId: Long) {
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var editingTitle by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = editingTitle) { editingTitle = false }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -119,20 +132,29 @@ fun EntryScreen(entryId: Long) {
 
     Scaffold { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            val timestamp = formatTimestamp(current.createdAt)
-            Text(current.title, style = MaterialTheme.typography.headlineSmall)
-            // The default title is the timestamp; don't show it twice.
-            if (current.title != timestamp) {
-                Text(
-                    timestamp,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            TitleBlock(
+                title = current.title,
+                timestamp = formatTimestamp(current.createdAt),
+                editing = editingTitle,
+                onStartEditing = { editingTitle = true },
+                onRename = { raw ->
+                    editingTitle = false
+                    val clean = titleOrDefault(current, raw)
+                    if (clean != current.title) {
+                        app.appScope.launch {
+                            app.database.entryDao().rename(current.id, clean, System.currentTimeMillis())
+                        }
+                    }
+                },
+            )
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(48.dp))
 
             Slider(
                 value = fraction.coerceIn(0f, 1f),
@@ -158,7 +180,7 @@ fun EntryScreen(entryId: Long) {
                 Text(formatDuration(total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(24.dp))
 
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val label = if (isPlaying) "Pause" else "Play"
@@ -181,7 +203,80 @@ fun EntryScreen(entryId: Long) {
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(48.dp))
+
+            TranscriptionSection()
         }
+    }
+}
+
+@Composable
+private fun TitleBlock(
+    title: String,
+    timestamp: String,
+    editing: Boolean,
+    onStartEditing: () -> Unit,
+    onRename: (String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            if (editing) {
+                TitleEditor(
+                    initial = title,
+                    onDone = onRename,
+                    textStyle = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.clickable(onClickLabel = "Edit title", onClick = onStartEditing),
+                )
+            }
+        }
+        if (!editing) {
+            IconButton(onClick = onStartEditing) {
+                Icon(
+                    Icons.Rounded.Edit,
+                    contentDescription = "Edit title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    // The default title is the timestamp; don't show it twice.
+    if (title != timestamp || editing) {
+        Text(
+            timestamp,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Placeholder until transcription ships (Phase 2). */
+@Composable
+private fun TranscriptionSection() {
+    Text(
+        "Transcription",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(12.dp))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 120.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Transcription coming soon",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

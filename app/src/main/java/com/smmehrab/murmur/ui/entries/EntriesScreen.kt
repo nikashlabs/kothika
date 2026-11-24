@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.HorizontalDivider
@@ -41,13 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -58,8 +47,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.smmehrab.murmur.MurmurApp
 import com.smmehrab.murmur.data.Entry
+import com.smmehrab.murmur.ui.TitleEditor
 import com.smmehrab.murmur.ui.formatDuration
+import com.smmehrab.murmur.ui.formatMonth
 import com.smmehrab.murmur.ui.formatTimestamp
+import com.smmehrab.murmur.ui.titleOrDefault
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,7 +73,7 @@ class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun rename(entry: Entry, title: String) {
-        val clean = title.trim().ifEmpty { formatTimestamp(entry.createdAt) }
+        val clean = titleOrDefault(entry, title)
         if (clean == entry.title) return
         viewModelScope.launch { dao.rename(entry.id, clean, System.currentTimeMillis()) }
     }
@@ -111,6 +103,7 @@ class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EntriesScreen(
     onOpenEntry: (Long) -> Unit,
@@ -135,7 +128,10 @@ fun EntriesScreen(
                 )
             }
             else -> LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-                items(list, key = { it.id }) { entry ->
+                // Newest first, so groupBy keeps months in reverse-chronological order.
+                list.groupBy { formatMonth(it.createdAt) }.forEach { (month, monthEntries) ->
+                stickyHeader(key = "month-$month") { MonthHeader(month) }
+                items(monthEntries, key = { it.id }) { entry ->
                     SwipeToDelete(onDelete = {
                         viewModel.delete(entry)
                         scope.launch {
@@ -164,6 +160,7 @@ fun EntriesScreen(
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                }
                 }
             }
         }
@@ -212,7 +209,12 @@ private fun EntryRow(
     ) {
         Column(Modifier.weight(1f)) {
             if (editing) {
-                TitleEditor(entry.title, onDone = onRename)
+                TitleEditor(
+                    initial = entry.title,
+                    onDone = onRename,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             } else {
                 Text(entry.title, style = MaterialTheme.typography.bodyLarge)
             }
@@ -234,28 +236,14 @@ private fun EntryRow(
 }
 
 @Composable
-private fun TitleEditor(initial: String, onDone: (String) -> Unit) {
-    val state = rememberTextFieldState(initial, TextRange(0, initial.length))
-    val focus = remember { FocusRequester() }
-    var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
-    BasicTextField(
-        state = state,
-        lineLimits = TextFieldLineLimits.SingleLine,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Sentences,
-            imeAction = ImeAction.Done,
-        ),
-        onKeyboardAction = { onDone(state.text.toString()) },
+private fun MonthHeader(month: String) {
+    Text(
+        text = month,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .fillMaxWidth()
-            .focusRequester(focus)
-            .onFocusChanged {
-                // Tapping elsewhere also saves.
-                if (it.isFocused) hadFocus = true else if (hadFocus) onDone(state.text.toString())
-            },
+            .background(MaterialTheme.colorScheme.background)
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
     )
 }
