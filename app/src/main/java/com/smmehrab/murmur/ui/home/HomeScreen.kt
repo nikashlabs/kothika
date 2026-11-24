@@ -19,14 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +44,6 @@ import com.smmehrab.murmur.recording.RecordingService
 import com.smmehrab.murmur.ui.formatDuration
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenEntries: () -> Unit) {
     val context = LocalContext.current
@@ -87,12 +83,6 @@ fun HomeScreen(onOpenEntries: () -> Unit) {
     val active = mode != CircleMode.Idle
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Murmur") },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
         bottomBar = { MurmursBar(onClick = onOpenEntries) },
     ) { padding ->
         Column(
