@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -170,7 +171,11 @@ fun RecordCircle(
             }
         }
         Icon(
-            imageVector = if (mode == CircleMode.Recording) Icons.Rounded.Pause else Icons.Rounded.Mic,
+            imageVector = when (mode) {
+                CircleMode.Idle -> Icons.Rounded.Mic
+                CircleMode.Recording -> Icons.Rounded.Pause
+                CircleMode.Paused -> Icons.Rounded.PlayArrow
+            },
             contentDescription = null,
             tint = if (mode == CircleMode.Recording) Color.Black else MaterialTheme.colorScheme.onBackground,
         )

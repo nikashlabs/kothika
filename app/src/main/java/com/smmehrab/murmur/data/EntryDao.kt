@@ -14,6 +14,10 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id")
     fun observe(id: Long): Flow<Entry?>
 
+    /** Recordings that never finished saving (app killed, crash, battery). */
+    @Query("SELECT * FROM entries WHERE status != 'COMPLETE'")
+    suspend fun unfinished(): List<Entry>
+
     @Insert
     suspend fun insert(entry: Entry): Long
 
