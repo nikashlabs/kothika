@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +69,8 @@ import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatTimestamp
 import kotlinx.coroutines.delay
 import java.io.File
+
+private const val SKIP_MS = 10_000L
 
 @Composable
 fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
@@ -190,7 +194,25 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
 
             Spacer(Modifier.height(24.dp))
 
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            fun skip(deltaMs: Long) {
+                val target = (player.currentPosition + deltaMs).coerceIn(0L, total)
+                player.seekTo(target)
+                position = target
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { skip(-SKIP_MS) }, modifier = Modifier.size(56.dp)) {
+                    Icon(
+                        Icons.Rounded.Replay10,
+                        contentDescription = "Back 10 seconds",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
                 val label = if (isPlaying) "Pause" else "Play"
                 Box(
                     modifier = Modifier
@@ -207,6 +229,14 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                         contentDescription = label,
                         tint = Color.Black,
                         modifier = Modifier.size(36.dp),
+                    )
+                }
+                IconButton(onClick = { skip(SKIP_MS) }, modifier = Modifier.size(56.dp)) {
+                    Icon(
+                        Icons.Rounded.Forward10,
+                        contentDescription = "Forward 10 seconds",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(32.dp),
                     )
                 }
             }
