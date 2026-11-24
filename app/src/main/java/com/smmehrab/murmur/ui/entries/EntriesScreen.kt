@@ -58,7 +58,7 @@ fun EntriesScreen(
             list == null -> Unit
             list.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text(
-                    "No recordings yet",
+                    "No murmurs yet",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

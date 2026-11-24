@@ -20,6 +20,12 @@ interface EntryDao {
     @Update
     suspend fun update(entry: Entry)
 
+    @Query(
+        "UPDATE entries SET audio_path = :audioPath, duration_ms = :durationMs, status = :status, " +
+            "updated_at = :now WHERE id = :id",
+    )
+    suspend fun finish(id: Long, audioPath: String, durationMs: Long, status: EntryStatus, now: Long)
+
     @Query("DELETE FROM entries WHERE id = :id")
     suspend fun delete(id: Long)
 }

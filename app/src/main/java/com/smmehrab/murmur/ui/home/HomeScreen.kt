@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,22 +37,37 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smmehrab.murmur.recording.RecState
+import com.smmehrab.murmur.recording.RecorderState
+import com.smmehrab.murmur.recording.RecordingService
+import com.smmehrab.murmur.ui.formatDuration
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenEntries: () -> Unit) {
     val context = LocalContext.current
-    // Milestone 1: visual state only. Real recording arrives in milestone 2.
-    var recording by rememberSaveable { mutableStateOf(false) }
+    val state by RecorderState.state.collectAsStateWithLifecycle()
     var micDenied by rememberSaveable { mutableStateOf(false) }
 
     val requestMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micDenied = !granted
-        if (granted) recording = true
+        if (granted) RecordingService.start(context)
     }
 
     fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
+
+    // Show "Saved" briefly, then return to idle.
+    LaunchedEffect(state) {
+        if (state == RecState.Saved) {
+            delay(1_500)
+            RecorderState.acknowledgeSaved()
+        }
+    }
+
+    val recording = state as? RecState.Recording
 
     Scaffold(
         topBar = {
@@ -59,7 +75,7 @@ fun HomeScreen(onOpenEntries: () -> Unit) {
                 title = { Text("Murmur") },
                 actions = {
                     IconButton(onClick = onOpenEntries) {
-                        Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "Recordings")
+                        Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "Murmurs")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -72,19 +88,25 @@ fun HomeScreen(onOpenEntries: () -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             RecordCircle(
-                recording = recording,
-                level = 0f,
+                recording = recording != null,
+                level = recording?.level ?: 0f,
                 onClick = {
                     when {
-                        recording -> recording = false
-                        hasMic() -> { micDenied = false; recording = true }
+                        state is RecState.Recording -> RecordingService.stop(context)
+                        state == RecState.Saving -> Unit
+                        hasMic() -> { micDenied = false; RecordingService.start(context) }
                         else -> requestMic.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
             )
             Spacer(Modifier.height(24.dp))
             Text(
-                text = if (recording) "Listening…" else "Tap to start",
+                text = when (state) {
+                    is RecState.Recording -> formatDuration(recording!!.elapsedMs)
+                    RecState.Saving -> "Saving…"
+                    RecState.Saved -> "Saved"
+                    RecState.Idle -> "Tap to start"
+                },
                 style = MaterialTheme.typography.titleMedium,
             )
             if (micDenied) {
