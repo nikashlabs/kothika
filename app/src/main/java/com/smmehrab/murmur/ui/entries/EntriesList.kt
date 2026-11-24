@@ -18,9 +18,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
@@ -31,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,6 +48,7 @@ import com.smmehrab.murmur.ui.TitleEditor
 import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatMonth
 import com.smmehrab.murmur.ui.formatTimestamp
+import com.smmehrab.murmur.ui.theme.PanelColor
 import com.smmehrab.murmur.ui.titleOrDefault
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,31 +97,33 @@ class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     }
 }
 
+/** The murmurs list: month sections, tap to open, long-press to rename, swipe left to delete. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EntriesScreen(
+fun EntriesList(
     onOpenEntry: (Long) -> Unit,
+    snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier,
     viewModel: EntriesViewModel = viewModel(factory = EntriesViewModel.Factory),
 ) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     BackHandler(enabled = editingId != null) { editingId = null }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Box(modifier) {
         val list = entries
         when {
             list == null -> Unit
-            list.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "No murmurs yet",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            else -> LazyColumn(Modifier.fillMaxSize()) {
                 // Newest first, so groupBy keeps months in reverse-chronological order.
                 list.groupBy { formatMonth(it.createdAt) }.forEach { (month, monthEntries) ->
                 stickyHeader(key = "month-$month") { MonthHeader(month) }
@@ -177,11 +177,11 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit)
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error).padding(horizontal = 24.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.background)
+                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = PanelColor)
             }
         },
     ) {
-        Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
+        Box(Modifier.background(PanelColor)) { content() }
     }
 }
 
@@ -239,7 +239,7 @@ private fun MonthHeader(month: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(PanelColor)
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
     )
 }

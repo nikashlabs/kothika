@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.Color
 
 val Sage = Color(0xFF9DB8B8)
 
+/** Background of the pull-up murmurs panel. */
+val PanelColor = Color(0xFF111111)
+
 private val MurmurColors = darkColorScheme(
     primary = Sage,
     onPrimary = Color.Black,

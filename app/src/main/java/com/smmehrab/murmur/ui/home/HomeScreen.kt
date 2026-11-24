@@ -5,6 +5,33 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberStandardBottomSheetState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import com.smmehrab.murmur.ui.entries.EntriesList
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,10 +64,112 @@ import com.smmehrab.murmur.recording.RecState
 import com.smmehrab.murmur.recording.RecorderState
 import com.smmehrab.murmur.recording.RecordingService
 import com.smmehrab.murmur.ui.formatDuration
+import com.smmehrab.murmur.ui.theme.PanelColor
 import kotlinx.coroutines.delay
 
+private val PANEL_HEADER = 64.dp
+private const val SWIPE_UP_DP = 48
+
+/**
+ * One screen: the recorder, with the murmurs list in a pull-up panel.
+ * Swipe up (or tap the handle) to expand the list over the recorder; swipe down or Back to return.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenEntries: () -> Unit) {
+fun HomeScreen(onOpenEntry: (Long) -> Unit) {
+    val scaffoldState = rememberBottomSheetScaffoldState(
+        bottomSheetState = rememberStandardBottomSheetState(
+            initialValue = SheetValue.PartiallyExpanded,
+            skipHiddenState = true,
+        ),
+    )
+    val sheet = scaffoldState.bottomSheetState
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val expanded = sheet.currentValue == SheetValue.Expanded
+    val expanding = sheet.targetValue == SheetValue.Expanded
+
+    fun expand() = scope.launch { sheet.expand() }
+    fun collapse() = scope.launch { sheet.partialExpand() }
+
+    BackHandler(enabled = expanded) { collapse() }
+
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Hide the list while collapsed so it doesn't peek out behind the navigation bar.
+    val listAlpha by animateFloatAsState(if (expanded || expanding) 1f else 0f, label = "listAlpha")
+    val swipeUpPx = with(LocalDensity.current) { SWIPE_UP_DP.dp.toPx() }
+
+    BoxWithConstraints {
+        val fullHeight = maxHeight
+        BottomSheetScaffold(
+            scaffoldState = scaffoldState,
+            sheetPeekHeight = PANEL_HEADER + navBar,
+            sheetContainerColor = PanelColor,
+            sheetContentColor = MaterialTheme.colorScheme.onBackground,
+            sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            sheetShadowElevation = 0.dp,
+            sheetDragHandle = null,
+            snackbarHost = { SnackbarHost(snackbar) },
+            sheetContent = {
+                Column(Modifier.fillMaxWidth().height(fullHeight - statusBar)) {
+                    PanelHeader(expanded = expanded, onClick = { if (expanded) collapse() else expand() })
+                    EntriesList(
+                        onOpenEntry = onOpenEntry,
+                        snackbar = snackbar,
+                        modifier = Modifier.weight(1f).alpha(listAlpha).navigationBarsPadding(),
+                    )
+                }
+            },
+        ) { padding ->
+            Recorder(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    // Swipe up anywhere on the recorder to open the list.
+                    .pointerInput(Unit) {
+                        var dragged = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = { if (dragged < -swipeUpPx) expand() },
+                        ) { change, dy ->
+                            dragged += dy
+                            change.consume()
+                        }
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PanelHeader(expanded: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PANEL_HEADER)
+            .clickable(onClickLabel = if (expanded) "Hide murmurs" else "Show murmurs", onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .size(width = 32.dp, height = 4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.outline),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Murmurs",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The circle, its status line and hints. */
+@Composable
+private fun Recorder(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by RecorderState.state.collectAsStateWithLifecycle()
     var micDenied by rememberSaveable { mutableStateOf(false) }
@@ -82,46 +206,44 @@ fun HomeScreen(onOpenEntries: () -> Unit) {
     }
     val active = mode != CircleMode.Idle
 
-    Scaffold(
-        bottomBar = { MurmursBar(onClick = onOpenEntries) },
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            RecordCircle(
-                mode = mode,
-                level = (state as? RecState.Recording)?.level ?: 0f,
-                onTap = {
-                    when (state) {
-                        is RecState.Recording -> RecordingService.pause(context)
-                        is RecState.Paused -> RecordingService.resume(context)
-                        RecState.Saving -> Unit
-                        RecState.Idle, RecState.Saved -> start()
-                    }
-                },
-                onHoldComplete = if (active) ({ RecordingService.stop(context) }) else null,
-            )
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = when (val s = state) {
-                    is RecState.Recording -> formatDuration(s.elapsedMs)
-                    is RecState.Paused -> formatDuration(s.elapsedMs)
-                    RecState.Saving -> "Saving…"
-                    RecState.Saved -> "Saved"
-                    RecState.Idle -> "Tap to start"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = if (mode == CircleMode.Paused) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-            )
-            Spacer(Modifier.height(8.dp))
-            // Fixed height so the circle doesn't jump between states.
-            Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
-                when (mode) {
-                    CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
-                    CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
-                    CircleMode.Idle -> if (micDenied) MicDenied(onOpenSettings = {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        RecordCircle(
+            mode = mode,
+            level = (state as? RecState.Recording)?.level ?: 0f,
+            onTap = {
+                when (state) {
+                    is RecState.Recording -> RecordingService.pause(context)
+                    is RecState.Paused -> RecordingService.resume(context)
+                    RecState.Saving -> Unit
+                    RecState.Idle, RecState.Saved -> start()
+                }
+            },
+            onHoldComplete = if (active) ({ RecordingService.stop(context) }) else null,
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = when (val s = state) {
+                is RecState.Recording -> formatDuration(s.elapsedMs)
+                is RecState.Paused -> formatDuration(s.elapsedMs)
+                RecState.Saving -> "Saving…"
+                RecState.Saved -> "Saved"
+                RecState.Idle -> "Tap to start"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            color = if (mode == CircleMode.Paused) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+        )
+        Spacer(Modifier.height(8.dp))
+        // Fixed height so the circle doesn't jump between states.
+        Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
+            when (mode) {
+                CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
+                CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
+                CircleMode.Idle -> if (micDenied) {
+                    MicDenied(onOpenSettings = {
                         context.startActivity(
                             Intent(
                                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -154,24 +276,5 @@ private fun MicDenied(onOpenSettings: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         TextButton(onClick = onOpenSettings) { Text("Open settings") }
-    }
-}
-
-/** Thumb-reachable entry to the list of past murmurs. */
-@Composable
-private fun MurmursBar(onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        TextButton(onClick = onClick) {
-            Icon(
-                Icons.AutoMirrored.Rounded.List,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("Murmurs", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
