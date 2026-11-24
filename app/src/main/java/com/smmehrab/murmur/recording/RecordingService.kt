@@ -1,5 +1,6 @@
 package com.smmehrab.murmur.recording
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -19,6 +20,7 @@ import com.smmehrab.murmur.MurmurApp
 import com.smmehrab.murmur.R
 import com.smmehrab.murmur.data.Entry
 import com.smmehrab.murmur.data.EntryStatus
+import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatTimestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -46,6 +48,8 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> start()
+            ACTION_PAUSE -> pause()
+            ACTION_RESUME -> resume()
             ACTION_STOP -> stop()
         }
         return START_NOT_STICKY
@@ -58,8 +62,9 @@ class RecordingService : Service() {
         val now = System.currentTimeMillis()
         val dir = File(filesDir, RECORDINGS_DIR).apply { mkdirs() }
         val raw = File(dir, "murmur_$now.aac")
-        val newSession = RecordingSession(raw) { elapsedMs, level ->
-            RecorderState.set(RecState.Recording(elapsedMs, level))
+        lateinit var newSession: RecordingSession
+        newSession = RecordingSession(raw) { elapsedMs, level ->
+            if (!newSession.paused) RecorderState.set(RecState.Recording(elapsedMs, level))
         }
         try {
             newSession.start()
@@ -74,9 +79,7 @@ class RecordingService : Service() {
         session = newSession
         rawFile = raw
         RecorderState.set(RecState.Recording(0, 0f))
-        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "murmur:recording")
-            .apply { acquire(MAX_RECORDING_MS) }
+        acquireWakeLock()
 
         val dao = (application as MurmurApp).database.entryDao()
         entryId = scope.async {
@@ -91,6 +94,24 @@ class RecordingService : Service() {
                 ),
             )
         }
+    }
+
+    private fun pause() {
+        val current = session ?: return
+        if (current.paused) return
+        current.pause()
+        RecorderState.set(RecState.Paused(current.elapsedMs))
+        releaseWakeLock()
+        notify(buildNotification(paused = true, elapsedMs = current.elapsedMs))
+    }
+
+    private fun resume() {
+        val current = session ?: return
+        if (!current.paused) return
+        current.resume()
+        RecorderState.set(RecState.Recording(current.elapsedMs, 0f))
+        acquireWakeLock()
+        notify(buildNotification(paused = false, elapsedMs = current.elapsedMs))
     }
 
     private fun stop() {
@@ -129,45 +150,69 @@ class RecordingService : Service() {
         }
     }
 
-    private fun finish() {
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "murmur:recording")
+            .apply { acquire(MAX_RECORDING_MS) }
+    }
+
+    private fun releaseWakeLock() {
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
+    }
+
+    private fun finish() {
+        releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     private fun startInForeground() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Recording", NotificationManager.IMPORTANCE_LOW),
         )
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(paused = false, elapsedMs = 0), type)
+    }
+
+    private fun notify(notification: Notification) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun buildNotification(paused: Boolean, elapsedMs: Long): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val stop = PendingIntent.getService(
-            this, 1,
-            Intent(this, RecordingService::class.java).setAction(ACTION_STOP),
+        fun action(requestCode: Int, action: String) = PendingIntent.getService(
+            this, requestCode,
+            Intent(this, RecordingService::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Murmur is listening")
-            .setUsesChronometer(true)
-            .setWhen(System.currentTimeMillis())
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        if (paused) {
+            builder.setContentTitle("Murmur is paused")
+                .setContentText(formatDuration(elapsedMs))
+                .setShowWhen(false)
+                .addAction(0, "Resume", action(2, ACTION_RESUME))
+        } else {
+            builder.setContentTitle("Murmur is listening")
+                .setUsesChronometer(true)
+                .setWhen(System.currentTimeMillis() - elapsedMs)
+                .addAction(0, "Pause", action(3, ACTION_PAUSE))
+        }
+        return builder.addAction(0, "Stop", action(1, ACTION_STOP)).build()
     }
 
     override fun onDestroy() {
-        wakeLock?.takeIf { it.isHeld }?.release()
+        releaseWakeLock()
         super.onDestroy()
     }
 
@@ -175,6 +220,8 @@ class RecordingService : Service() {
         private const val TAG = "RecordingService"
         private const val ACTION_START = "com.smmehrab.murmur.START"
         private const val ACTION_STOP = "com.smmehrab.murmur.STOP"
+        private const val ACTION_PAUSE = "com.smmehrab.murmur.PAUSE"
+        private const val ACTION_RESUME = "com.smmehrab.murmur.RESUME"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
         private const val MIN_RECORDING_MS = 1_000L
@@ -185,8 +232,12 @@ class RecordingService : Service() {
             context, Intent(context, RecordingService::class.java).setAction(ACTION_START),
         )
 
-        fun stop(context: Context) = context.startService(
-            Intent(context, RecordingService::class.java).setAction(ACTION_STOP),
+        fun stop(context: Context) = send(context, ACTION_STOP)
+        fun pause(context: Context) = send(context, ACTION_PAUSE)
+        fun resume(context: Context) = send(context, ACTION_RESUME)
+
+        private fun send(context: Context, action: String) = context.startService(
+            Intent(context, RecordingService::class.java).setAction(action),
         )
     }
 }

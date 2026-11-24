@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface RecState {
     data object Idle : RecState
     data class Recording(val elapsedMs: Long, val level: Float) : RecState
+    data class Paused(val elapsedMs: Long) : RecState
     data object Saving : RecState
     data object Saved : RecState
 }

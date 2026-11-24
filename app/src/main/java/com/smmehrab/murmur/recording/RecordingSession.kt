@@ -13,6 +13,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.nio.ByteOrder
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -32,8 +34,14 @@ class RecordingSession(
     private lateinit var thread: Thread
 
     @Volatile private var running = false
-    private var recordedSamples = 0L
+    @Volatile var paused = false
+        private set
+    @Volatile private var recordedSamples = 0L
     private var queuedSamples = 0L
+    private val lock = ReentrantLock()
+    private val resumed = lock.newCondition()
+
+    val elapsedMs: Long get() = recordedSamples * 1000 / sampleRate
 
     /** Throws if the mic or encoder can't be opened. Caller must hold RECORD_AUDIO. */
     @SuppressLint("MissingPermission")
@@ -61,11 +69,24 @@ class RecordingSession(
         thread = Thread(::loop, "murmur-recorder").apply { start() }
     }
 
+    /** Releases the mic until [resume]; the saved audio has no gap. */
+    fun pause() {
+        paused = true
+    }
+
+    fun resume() = lock.withLock {
+        paused = false
+        resumed.signalAll()
+    }
+
     /** Stops, flushes the encoder and returns the recorded duration in ms. Blocks. */
     fun stop(): Long {
-        running = false
+        lock.withLock {
+            running = false
+            resumed.signalAll()
+        }
         thread.join()
-        return recordedSamples * 1000 / sampleRate
+        return elapsedMs
     }
 
     private fun loop() {
@@ -75,15 +96,22 @@ class RecordingSession(
             try {
                 record.startRecording()
                 while (running) {
+                    if (paused) {
+                        record.stop()
+                        lock.withLock { while (paused && running) resumed.await() }
+                        if (!running) break
+                        record.startRecording()
+                        continue
+                    }
                     val n = record.read(pcm, 0, CHUNK)
                     if (n < 0) break
                     if (n == 0) continue
                     feed(pcm, n, endOfStream = false, out, info)
                     recordedSamples += n
-                    onProgress(recordedSamples * 1000 / sampleRate, level(pcm, n))
+                    if (!paused) onProgress(elapsedMs, level(pcm, n))
                     drain(out, info, untilEndOfStream = false)
                 }
-                record.stop()
+                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop()
                 feed(pcm, 0, endOfStream = true, out, info)
                 drain(out, info, untilEndOfStream = true)
             } finally {

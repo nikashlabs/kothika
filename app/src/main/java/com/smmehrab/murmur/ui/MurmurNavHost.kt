@@ -41,7 +41,10 @@ fun MurmurNavHost() {
             EntriesScreen(onOpenEntry = { nav.navigate(Routes.entry(it)) })
         }
         composable(Routes.ENTRY, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-            EntryScreen(entryId = it.arguments!!.getLong("id"))
+            EntryScreen(
+                entryId = it.arguments!!.getLong("id"),
+                onDeleted = { nav.popBackStack() },
+            )
         }
     }
 }

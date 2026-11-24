@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 
 class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     private val dao = app.database.entryDao()
@@ -85,10 +84,7 @@ class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     fun commitDelete(id: Long) {
         val entry = pendingDeletes.value[id] ?: return
         pendingDeletes.update { it - id }
-        app.appScope.launch {
-            File(app.filesDir, entry.audioPath).delete()
-            dao.delete(id)
-        }
+        app.deleteEntry(entry)
     }
 
     override fun onCleared() {

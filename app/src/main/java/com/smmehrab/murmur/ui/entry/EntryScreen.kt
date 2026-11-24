@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.smmehrab.murmur.ui.TitleEditor
@@ -63,7 +66,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 @Composable
-fun EntryScreen(entryId: Long) {
+fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as MurmurApp
     val entryFlow = remember(entryId) { app.database.entryDao().observe(entryId) }
@@ -87,6 +90,7 @@ fun EntryScreen(entryId: Long) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var editingTitle by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = editingTitle) { editingTitle = false }
 
     DisposableEffect(player) {
@@ -143,6 +147,7 @@ fun EntryScreen(entryId: Long) {
                 timestamp = formatTimestamp(current.createdAt),
                 editing = editingTitle,
                 onStartEditing = { editingTitle = true },
+                onDelete = { confirmDelete = true },
                 onRename = { raw ->
                     editingTitle = false
                     val clean = titleOrDefault(current, raw)
@@ -208,6 +213,25 @@ fun EntryScreen(entryId: Long) {
             TranscriptionSection()
         }
     }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this murmur?") },
+            text = { Text("The recording will be permanently removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    player.stop()
+                    app.deleteEntry(current)
+                    onDeleted()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -216,6 +240,7 @@ private fun TitleBlock(
     timestamp: String,
     editing: Boolean,
     onStartEditing: () -> Unit,
+    onDelete: () -> Unit,
     onRename: (String) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +265,13 @@ private fun TitleBlock(
                 Icon(
                     Icons.Rounded.Edit,
                     contentDescription = "Edit title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Rounded.Delete,
+                    contentDescription = "Delete",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
