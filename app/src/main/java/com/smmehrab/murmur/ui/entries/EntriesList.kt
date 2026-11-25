@@ -134,7 +134,7 @@ fun EntriesList(
                             val result = snackbar.showSnackbar(
                                 message = "Murmur deleted",
                                 actionLabel = "Undo",
-                                duration = SnackbarDuration.Short,
+                                duration = SnackbarDuration.Long,
                             )
                             if (result == SnackbarResult.ActionPerformed) {
                                 viewModel.undoDelete(entry.id)
@@ -166,7 +166,13 @@ fun EntriesList(
 private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
-        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) onDelete()
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            onDelete()
+            // The list keeps this state for the row's key. Reset it, or a row brought back by
+            // Undo would come back swiped away and delete itself again. (After onDelete: the
+            // reset restarts this effect.)
+            state.snapTo(SwipeToDismissBoxValue.Settled)
+        }
     }
     SwipeToDismissBox(
         state = state,

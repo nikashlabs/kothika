@@ -146,7 +146,8 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
             sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             sheetShadowElevation = 0.dp,
             sheetDragHandle = null,
-            snackbarHost = { SnackbarHost(snackbar) },
+            // Keep the snackbar above the system navigation buttons so Undo can be tapped.
+            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().padding(bottom = 8.dp)) },
             sheetContent = {
                 Column(Modifier.fillMaxWidth().height(fullHeight - statusBar)) {
                     PanelHeader(expanded = expanded, onClick = { if (expanded) collapse() else expand() })

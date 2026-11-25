@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
@@ -288,8 +290,8 @@ private fun TitleBlock(
     onDelete: () -> Unit,
     onRename: (String) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
             if (editing) {
                 TitleEditor(
                     initial = title,
@@ -300,11 +302,22 @@ private fun TitleBlock(
             } else {
                 Text(title, style = MurmurTheme.type.heading)
             }
+            // The default title is the timestamp; don't show it twice.
+            if (title != timestamp || editing) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    timestamp,
+                    style = MurmurTheme.type.caption,
+                    color = MurmurTheme.colors.textMuted,
+                )
+            }
         }
         // Rename and delete are infrequent, so they live behind a menu.
         if (!editing) {
             var menuOpen by remember { mutableStateOf(false) }
-            Box {
+            // Centre the 48dp button on the title's first line instead of letting it push the timestamp down.
+            val lineHeight = with(LocalDensity.current) { MurmurTheme.type.heading.lineHeight.toDp() }
+            Box(Modifier.offset(y = (lineHeight - 48.dp) / 2)) {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         Icons.Rounded.MoreVert,
@@ -334,14 +347,6 @@ private fun TitleBlock(
                 }
             }
         }
-    }
-    // The default title is the timestamp; don't show it twice.
-    if (title != timestamp || editing) {
-        Text(
-            timestamp,
-            style = MurmurTheme.type.caption,
-            color = MurmurTheme.colors.textMuted,
-        )
     }
 }
 

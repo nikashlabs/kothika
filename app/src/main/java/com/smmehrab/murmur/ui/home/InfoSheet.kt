@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.smmehrab.murmur.BuildConfig
 import com.smmehrab.murmur.storage.MurmurStorage
@@ -101,19 +103,42 @@ fun InfoSheet(onDismiss: () -> Unit) {
                 color = colors.textMuted,
             )
             Spacer(Modifier.height(12.dp))
+            val context = LocalContext.current
+            // No file manager that opens folders: copy the path instead, so it can be pasted into one.
+            var noFileManager by remember { mutableStateOf(false) }
             OutlinedButton(onClick = {
+                if (!noFileManager && MurmurStorage.openFolder(context)) return@OutlinedButton
+                noFileManager = true
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Murmur recordings folder", path)))
                     copied = true
                 }
             }) {
                 Icon(
-                    if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    when {
+                        copied -> Icons.Rounded.Check
+                        noFileManager -> Icons.Rounded.ContentCopy
+                        else -> Icons.Rounded.FolderOpen
+                    },
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (copied) "Copied" else "Copy path")
+                Text(
+                    when {
+                        copied -> "Path copied"
+                        noFileManager -> "Copy path"
+                        else -> "Open in Files"
+                    },
+                )
+            }
+            if (noFileManager) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "No file manager here can open the folder directly. Paste the path into yours.",
+                    style = type.caption,
+                    color = colors.textMuted,
+                )
             }
 
             Section("Version")

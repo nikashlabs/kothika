@@ -1,13 +1,16 @@
 package com.smmehrab.murmur.storage
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -169,6 +172,35 @@ object MurmurStorage {
         src.copyTo(dst)
         MediaScannerConnection.scanFile(context, arrayOf(dst.path), arrayOf(mimeType), null)
         return dst.absolutePath
+    }
+
+    /**
+     * Opens Documents/Murmur in the phone's file manager, as a separate app so Murmur stays as it
+     * was in the background. Returns false if no file manager can open a folder directly.
+     */
+    fun openFolder(context: Context): Boolean {
+        File(Environment.getExternalStorageDirectory(), RELATIVE_PATH).mkdirs()
+        val folder = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:$RELATIVE_PATH",
+        )
+        val attempts = listOf(
+            // Android's own Files app (also present on Samsung, behind My Files).
+            Intent(Intent.ACTION_VIEW).setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR),
+            // Samsung My Files.
+            Intent("samsung.myfiles.intent.action.LAUNCH_MY_FILES")
+                .putExtra("samsung.myfiles.intent.extra.START_PATH", displayPath()),
+        )
+        for (intent in attempts) {
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                return true
+            } catch (e: ActivityNotFoundException) {
+                continue
+            } catch (e: SecurityException) {
+                continue
+            }
+        }
+        return false
     }
 
     fun isPrivate(location: String): Boolean = !location.startsWith("content://") && !location.startsWith("/")
