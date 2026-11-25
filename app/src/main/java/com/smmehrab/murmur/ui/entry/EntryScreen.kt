@@ -1,5 +1,6 @@
 package com.smmehrab.murmur.ui.entry
 
+import com.smmehrab.murmur.ui.theme.MurmurTheme
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.heightIn
@@ -181,15 +182,15 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     dragging = false
                 },
                 colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    thumbColor = MurmurTheme.colors.primary,
+                    activeTrackColor = MurmurTheme.colors.primary,
+                    inactiveTrackColor = MurmurTheme.colors.surface,
                 ),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val shown = if (dragging) (dragFraction * total).toLong() else position
-                Text(formatDuration(shown), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatDuration(total), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatDuration(shown), style = MaterialTheme.typography.bodySmall, color = MurmurTheme.colors.textMuted)
+                Text(formatDuration(total), style = MaterialTheme.typography.bodySmall, color = MurmurTheme.colors.textMuted)
             }
 
             Spacer(Modifier.height(24.dp))
@@ -209,7 +210,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     Icon(
                         Icons.Rounded.Replay10,
                         contentDescription = "Back 10 seconds",
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = MurmurTheme.colors.text,
                         modifier = Modifier.size(32.dp),
                     )
                 }
@@ -218,7 +219,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(MurmurTheme.colors.primary)
                         .clickable(onClickLabel = label, role = Role.Button) {
                             if (isPlaying) player.pause() else player.play()
                         },
@@ -227,7 +228,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = label,
-                        tint = Color.Black,
+                        tint = MurmurTheme.colors.onPrimary,
                         modifier = Modifier.size(36.dp),
                     )
                 }
@@ -235,7 +236,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     Icon(
                         Icons.Rounded.Forward10,
                         contentDescription = "Forward 10 seconds",
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = MurmurTheme.colors.text,
                         modifier = Modifier.size(32.dp),
                     )
                 }
@@ -258,7 +259,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                     player.stop()
                     app.deleteEntry(current)
                     onDeleted()
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Delete") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
@@ -297,7 +298,7 @@ private fun TitleBlock(
                     Icon(
                         Icons.Rounded.MoreVert,
                         contentDescription = "More options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MurmurTheme.colors.textMuted,
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -310,9 +311,9 @@ private fun TitleBlock(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        text = { Text("Delete") },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Rounded.Delete, contentDescription = null)
                         },
                         onClick = {
                             menuOpen = false
@@ -328,7 +329,7 @@ private fun TitleBlock(
         Text(
             timestamp,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MurmurTheme.colors.textMuted,
         )
     }
 }
@@ -341,14 +342,14 @@ private fun TranscriptionSection() {
             .fillMaxWidth()
             .heightIn(min = 120.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(MurmurTheme.colors.surface)
             .padding(20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             "Transcription coming soon",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MurmurTheme.colors.textMuted,
         )
     }
 }

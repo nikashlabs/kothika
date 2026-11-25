@@ -48,7 +48,7 @@ import com.smmehrab.murmur.ui.TitleEditor
 import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatMonth
 import com.smmehrab.murmur.ui.formatTimestamp
-import com.smmehrab.murmur.ui.theme.PanelColor
+import com.smmehrab.murmur.ui.theme.MurmurTheme
 import com.smmehrab.murmur.ui.titleOrDefault
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -120,7 +120,7 @@ fun EntriesList(
                 Text(
                     "No murmurs yet",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MurmurTheme.colors.textMuted,
                 )
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
@@ -155,7 +155,7 @@ fun EntriesList(
                             },
                         )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MurmurTheme.colors.border.copy(alpha = 0.4f))
                 }
                 }
             }
@@ -174,14 +174,14 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit)
         enableDismissFromStartToEnd = false,
         backgroundContent = {
             Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error).padding(horizontal = 24.dp),
+                Modifier.fillMaxSize().background(MurmurTheme.colors.border).padding(horizontal = 24.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = PanelColor)
+                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MurmurTheme.colors.text)
             }
         },
     ) {
-        Box(Modifier.background(PanelColor)) { content() }
+        Box(Modifier.background(MurmurTheme.colors.surface)) { content() }
     }
 }
 
@@ -219,14 +219,14 @@ private fun EntryRow(
                 Text(
                     timestamp,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MurmurTheme.colors.textMuted,
                 )
             }
         }
         Text(
             formatDuration(entry.durationMs),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MurmurTheme.colors.textMuted,
         )
     }
 }
@@ -236,10 +236,10 @@ private fun MonthHeader(month: String) {
     Text(
         text = month,
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
+        color = MurmurTheme.colors.textMuted,
         modifier = Modifier
             .fillMaxWidth()
-            .background(PanelColor)
+            .background(MurmurTheme.colors.surface)
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
     )
 }

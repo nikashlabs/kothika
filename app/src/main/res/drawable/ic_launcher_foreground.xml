@@ -8,8 +8,8 @@
     <path
         android:pathData="M32,54 a22,22 0 1,1 44,0 a22,22 0 1,1 -44,0"
         android:strokeWidth="3"
-        android:strokeColor="@color/murmur_sage" />
+        android:strokeColor="@color/murmur_primary" />
     <path
-        android:fillColor="@color/murmur_sage"
+        android:fillColor="@color/murmur_primary"
         android:pathData="M45,54 a9,9 0 1,1 18,0 a9,9 0 1,1 -18,0" />
 </vector>

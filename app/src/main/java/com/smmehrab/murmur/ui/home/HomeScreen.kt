@@ -65,7 +65,7 @@ import com.smmehrab.murmur.recording.RecState
 import com.smmehrab.murmur.recording.RecorderState
 import com.smmehrab.murmur.recording.RecordingService
 import com.smmehrab.murmur.ui.formatDuration
-import com.smmehrab.murmur.ui.theme.PanelColor
+import com.smmehrab.murmur.ui.theme.MurmurTheme
 import kotlinx.coroutines.delay
 
 private val PANEL_HEADER = 76.dp
@@ -106,8 +106,8 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
         BottomSheetScaffold(
             scaffoldState = scaffoldState,
             sheetPeekHeight = PANEL_HEADER + navBar,
-            sheetContainerColor = PanelColor,
-            sheetContentColor = MaterialTheme.colorScheme.onBackground,
+            sheetContainerColor = MurmurTheme.colors.surface,
+            sheetContentColor = MurmurTheme.colors.text,
             sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             sheetShadowElevation = 0.dp,
             sheetDragHandle = null,
@@ -157,14 +157,14 @@ private fun PanelHeader(expanded: Boolean, onClick: () -> Unit) {
             Modifier
                 .size(width = 32.dp, height = 4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.outline),
+                .background(MurmurTheme.colors.border),
         )
         Spacer(Modifier.height(16.dp))
         // Doubles as the app's name and the way into the list.
         Text(
             "Murmur",
             style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.sp),
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MurmurTheme.colors.text,
         )
     }
 }
@@ -236,7 +236,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
                 RecState.Idle -> "Tap to start"
             },
             style = MaterialTheme.typography.titleMedium,
-            color = if (mode == CircleMode.Paused) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            color = if (mode == CircleMode.Paused) MurmurTheme.colors.textMuted else Color.Unspecified,
         )
         Spacer(Modifier.height(8.dp))
         // Fixed height so the circle doesn't jump between states.
@@ -264,7 +264,7 @@ private fun Hint(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MurmurTheme.colors.textMuted,
     )
 }
 
@@ -274,7 +274,7 @@ private fun MicDenied(onOpenSettings: () -> Unit) {
         Text(
             text = "Murmur needs microphone access to record.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MurmurTheme.colors.textMuted,
             textAlign = TextAlign.Center,
         )
         TextButton(onClick = onOpenSettings) { Text("Open settings") }

@@ -1,5 +1,6 @@
 package com.smmehrab.murmur.ui
 
+import com.smmehrab.murmur.ui.theme.MurmurTheme
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -53,8 +54,8 @@ fun TitleEditor(
     BasicTextField(
         state = state,
         lineLimits = TextFieldLineLimits.SingleLine,
-        textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onBackground),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        textStyle = textStyle.copy(color = MurmurTheme.colors.text),
+        cursorBrush = SolidColor(MurmurTheme.colors.primary),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Done,

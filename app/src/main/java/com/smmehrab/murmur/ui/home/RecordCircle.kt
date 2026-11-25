@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,7 +46,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.smmehrab.murmur.ui.theme.Sage
+import com.smmehrab.murmur.ui.theme.MurmurTheme
 import kotlinx.coroutines.launch
 
 enum class CircleMode { Idle, Recording, Paused }
@@ -140,6 +138,7 @@ fun RecordCircle(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val colors = MurmurTheme.colors
         Canvas(Modifier.fillMaxSize()) {
             val base = size.minDimension / 2f * 0.6f
             val ringScale = when (mode) {
@@ -148,13 +147,13 @@ fun RecordCircle(
                 CircleMode.Paused -> 1f
             }
             drawCircle(
-                color = Sage.copy(alpha = 0.75f),
+                color = colors.primary.copy(alpha = 0.75f),
                 radius = base * ringScale,
                 style = Stroke(width = 2.dp.toPx()),
             )
             if (core > 0f) {
                 drawCircle(
-                    color = Sage.copy(alpha = coreAlpha),
+                    color = colors.primary.copy(alpha = coreAlpha),
                     radius = base * 0.8f * core * (1f + voice * 0.12f),
                 )
             }
@@ -163,7 +162,7 @@ fun RecordCircle(
                 val stroke = 4.dp.toPx()
                 val r = size.minDimension / 2f - stroke
                 drawArc(
-                    color = Sage,
+                    color = colors.primary,
                     startAngle = -90f,
                     sweepAngle = 360f * hold.value,
                     useCenter = false,
@@ -182,7 +181,7 @@ fun RecordCircle(
                 else -> Icons.Rounded.PlayArrow
             },
             contentDescription = null,
-            tint = if (mode == CircleMode.Recording) Color.Black else MaterialTheme.colorScheme.onBackground,
+            tint = if (mode == CircleMode.Recording) colors.onPrimary else colors.text,
         )
     }
 }

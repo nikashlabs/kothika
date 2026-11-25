@@ -1,29 +1,96 @@
 package com.smmehrab.murmur.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val Sage = Color(0xFF9DB8B8)
-
-/** Background of the pull-up murmurs panel. */
-val PanelColor = Color(0xFF111111)
-
-private val MurmurColors = darkColorScheme(
-    primary = Sage,
-    onPrimary = Color.Black,
-    background = Color.Black,
-    onBackground = Color(0xFFE8E8E8),
-    surface = Color.Black,
-    onSurface = Color(0xFFE8E8E8),
-    surfaceVariant = Color(0xFF161616),
-    onSurfaceVariant = Color(0xFF9A9A9A),
-    outline = Color(0xFF3A3A3A),
-    error = Color(0xFFE57373),
+/**
+ * Bone and ink: the app's only colors. Light and dark use the same two, swapped.
+ * The window/splash/launcher copies live in res/values(-night)/colors.xml; keep them in sync.
+ */
+@Immutable
+data class MurmurColors(
+    val bg: Color,
+    val surface: Color,
+    val border: Color,
+    val text: Color,
+    val textMuted: Color,
+    val disabled: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val error: Color,
 )
 
+private val Light = MurmurColors(
+    bg = Color(0xFFEFEDE6),
+    surface = Color(0xFFE4E3DC),
+    border = Color(0xFFD6D4CE),
+    text = Color(0xFF1C1D1F),
+    textMuted = Color(0xFF646463),
+    disabled = Color(0xFF9F9E9A),
+    primary = Color(0xFF1C1D1F),
+    onPrimary = Color(0xFFEFEDE6),
+    error = Color(0xFFA33A36),
+)
+
+private val Dark = MurmurColors(
+    bg = Color(0xFF1C1D1F),
+    surface = Color(0xFF2B2C2D),
+    border = Color(0xFF3E3E3F),
+    text = Color(0xFFEFEDE6),
+    textMuted = Color(0xFF9F9E9A),
+    disabled = Color(0xFF6C6C6B),
+    primary = Color(0xFFEFEDE6),
+    onPrimary = Color(0xFF1C1D1F),
+    error = Color(0xFFE8908A),
+)
+
+private val LocalMurmurColors = staticCompositionLocalOf { Light }
+
+/** Material components (dialogs, menus, sliders, snackbars) read these, so map every slot to a token. */
+private fun MurmurColors.toScheme(dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary, onPrimary = onPrimary,
+        primaryContainer = surface, onPrimaryContainer = text,
+        inversePrimary = bg,
+        secondary = primary, onSecondary = onPrimary,
+        secondaryContainer = surface, onSecondaryContainer = text,
+        tertiary = primary, onTertiary = onPrimary,
+        tertiaryContainer = surface, onTertiaryContainer = text,
+        background = bg, onBackground = text,
+        surface = bg, onSurface = text,
+        surfaceVariant = surface, onSurfaceVariant = textMuted,
+        surfaceTint = bg,
+        inverseSurface = text, inverseOnSurface = bg,
+        error = error, onError = bg,
+        errorContainer = surface, onErrorContainer = error,
+        outline = border, outlineVariant = border,
+        scrim = text,
+        surfaceBright = surface, surfaceDim = bg,
+        surfaceContainerLowest = bg, surfaceContainerLow = surface,
+        surfaceContainer = surface, surfaceContainerHigh = surface,
+        surfaceContainerHighest = surface,
+    )
+}
+
+object MurmurTheme {
+    val colors: MurmurColors
+        @Composable @ReadOnlyComposable get() = LocalMurmurColors.current
+}
+
 @Composable
-fun MurmurTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MurmurColors, content = content)
+fun MurmurTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = if (dark) Dark else Light
+    CompositionLocalProvider(LocalMurmurColors provides colors) {
+        MaterialTheme(colorScheme = colors.toScheme(dark), content = content)
+    }
 }
