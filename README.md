@@ -6,9 +6,10 @@ Everything stays on your device. No account, no cloud.
 
 ## Features
 
-- One-tap recording; the circle reacts to your voice.
+- Tap anywhere to record, tap to pause, hold to finish; the circle reacts to your voice.
 - Entries saved with a timestamp title.
-- List of entries (newest first): rename, delete, play back.
+- Swipe up for the list (by month): rename, delete, play back.
+- Light and dark themes follow the system.
 
 ## Requirements
 
@@ -28,3 +29,5 @@ Or open the project in Android Studio and press **Run**.
 Kotlin · Jetpack Compose · Room · Media3 · AudioRecord + MediaCodec
 
 See [PLAN.md](PLAN.md) for scope.
+
+Font: [Figtree](https://github.com/erikdkennedy/figtree), SIL Open Font License 1.1 ([licenses/Figtree-OFL.txt](licenses/Figtree-OFL.txt)).
