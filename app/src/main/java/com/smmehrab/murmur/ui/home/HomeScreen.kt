@@ -211,15 +211,13 @@ private fun Recorder(modifier: Modifier = Modifier) {
         else -> CircleMode.Idle
     }
     val active = mode != CircleMode.Idle
+    val hold = rememberHoldState()
 
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        RecordCircle(
+    // The whole screen is the record button; the circle just shows the state.
+    Box(
+        modifier.recordGestures(
             mode = mode,
-            level = (state as? RecState.Recording)?.level ?: 0f,
+            hold = hold,
             onTap = {
                 when (state) {
                     is RecState.Recording -> RecordingService.pause(context)
@@ -229,36 +227,50 @@ private fun Recorder(modifier: Modifier = Modifier) {
                 }
             },
             onHoldComplete = if (active) ({ RecordingService.stop(context) }) else null,
-        )
-        Spacer(Modifier.height(24.dp))
-        // As tall as the timer, so switching between timer and "Tap to start" doesn't move the circle.
-        val timerHeight = with(LocalDensity.current) { MurmurTheme.type.timer.lineHeight.toDp() }
-        Box(Modifier.height(timerHeight), contentAlignment = Alignment.Center) { Text(
-            text = when (val s = state) {
-                is RecState.Recording -> formatDuration(s.elapsedMs)
-                is RecState.Paused -> formatDuration(s.elapsedMs)
-                RecState.Saving -> "Saving…"
-                RecState.Saved -> "Saved"
-                RecState.Idle -> "Tap to start"
-            },
-            style = if (active) MurmurTheme.type.timer else MurmurTheme.type.title,
-            color = if (mode == CircleMode.Paused) MurmurTheme.colors.textMuted else Color.Unspecified,
-        ) }
-        Spacer(Modifier.height(8.dp))
-        // Fixed height so the circle doesn't jump between states.
-        Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
-            when (mode) {
-                CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
-                CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
-                CircleMode.Idle -> if (micDenied) {
-                    MicDenied(onOpenSettings = {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", context.packageName, null),
-                            ),
-                        )
-                    })
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            RecordCircle(
+                mode = mode,
+                level = (state as? RecState.Recording)?.level ?: 0f,
+                hold = hold,
+            )
+            Spacer(Modifier.height(24.dp))
+            // As tall as the timer, so switching between timer and "Tap to start" doesn't move the circle.
+            val timerHeight = with(LocalDensity.current) { MurmurTheme.type.timer.lineHeight.toDp() }
+            Box(Modifier.height(timerHeight), contentAlignment = Alignment.Center) {
+                Text(
+                    text = when (val s = state) {
+                        is RecState.Recording -> formatDuration(s.elapsedMs)
+                        is RecState.Paused -> formatDuration(s.elapsedMs)
+                        RecState.Saving -> "Saving…"
+                        RecState.Saved -> "Saved"
+                        RecState.Idle -> "Tap anywhere to start"
+                    },
+                    style = if (active) MurmurTheme.type.timer else MurmurTheme.type.title,
+                    color = if (mode == CircleMode.Paused) MurmurTheme.colors.textMuted else Color.Unspecified,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            // Fixed height so the circle doesn't jump between states.
+            Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
+                when (mode) {
+                    CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
+                    CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
+                    CircleMode.Idle -> if (micDenied) {
+                        MicDenied(onOpenSettings = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ),
+                            )
+                        })
+                    }
                 }
             }
         }

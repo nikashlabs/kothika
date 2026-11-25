@@ -1,5 +1,6 @@
 package com.smmehrab.murmur.ui.home
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -18,7 +19,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
@@ -26,13 +26,16 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -41,6 +44,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
@@ -54,21 +58,109 @@ enum class CircleMode { Idle, Recording, Paused }
 private const val HOLD_DELAY_MS = 150
 private const val HOLD_MS = 900
 
+/** Taps closer together than this count once, so a double tap can't start and immediately pause. */
+private const val DEBOUNCE_MS = 400L
+
+/** Press and hold-to-finish progress, shared by the gesture area and the circle that draws it. */
+@Stable
+class HoldState {
+    val progress = Animatable(0f)
+    var pressed by mutableStateOf(false)
+        internal set
+
+    /** True only while the ring is filling (not during the short pre-delay, not while it rewinds). */
+    val holding: Boolean get() = progress.value > 0f && progress.targetValue == 1f
+}
+
+@Composable
+fun rememberHoldState() = remember { HoldState() }
+
 /**
- * The central record button.
- * - Idle: the ring slowly "breathes". Tap to start.
- * - Recording: a filled core; the ring follows [level] (0..1). Tap to pause.
- * - Paused: dimmed core. Tap to resume.
- * - Recording or paused: press and hold to finish; a border fills around the circle while holding.
+ * Makes whatever it's applied to (the whole recorder screen) act like the record button:
+ * tap to start / pause / resume, press and hold to finish. Children that handle their own taps
+ * (buttons, the list panel) keep them; this only sees touches nobody else consumed.
  */
 @Composable
-fun RecordCircle(
+fun Modifier.recordGestures(
     mode: CircleMode,
-    level: Float,
+    hold: HoldState,
     onTap: () -> Unit,
     onHoldComplete: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val tap by rememberUpdatedState(onTap)
+    val holdDone by rememberUpdatedState(onHoldComplete)
+    val currentMode by rememberUpdatedState(mode)
+    val lastAction = remember { longArrayOf(0L) }
+    val canHold = onHoldComplete != null
+
+    fun debouncedTap() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAction[0] < DEBOUNCE_MS) return
+        lastAction[0] = now
+        // A distinct buzz for start/resume vs pause, so an accidental tap doesn't go unnoticed.
+        haptics.performHapticFeedback(
+            if (currentMode == CircleMode.Recording) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
+        )
+        tap()
+    }
+
+    val tapLabel = when (mode) {
+        CircleMode.Idle -> "Start recording"
+        CircleMode.Recording -> "Pause recording"
+        CircleMode.Paused -> "Resume recording"
+    }
+    return this
+        .semantics {
+            role = Role.Button
+            contentDescription = tapLabel
+            onClick(tapLabel) { debouncedTap(); true }
+            if (canHold) onLongClick("Finish recording") { holdDone?.invoke(); true }
+        }
+        .pointerInput(canHold) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                hold.pressed = true
+                var completed = false
+                val holdJob = if (canHold) {
+                    scope.launch {
+                        hold.progress.snapTo(0f)
+                        hold.progress.animateTo(1f, tween(HOLD_MS, delayMillis = HOLD_DELAY_MS, easing = LinearEasing))
+                        completed = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lastAction[0] = SystemClock.uptimeMillis()
+                        holdDone?.invoke()
+                        hold.progress.snapTo(0f)
+                    }
+                } else {
+                    null
+                }
+                // Null if the touch was taken over, e.g. by the swipe-up to open the list.
+                val up = waitForUpOrCancellation()
+                hold.pressed = false
+                if (!completed) {
+                    holdJob?.cancel()
+                    scope.launch { hold.progress.animateTo(0f, tween(150)) }
+                    val quick = up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                    if (quick) {
+                        up.consume()
+                        debouncedTap()
+                    }
+                }
+            }
+        }
+}
+
+/**
+ * The record indicator. It draws state only; the screen around it handles the touches ([recordGestures]).
+ * - Idle: the ring slowly "breathes".
+ * - Recording: a filled core; the ring follows [level] (0..1).
+ * - Paused: dimmed core.
+ * - While holding to finish, a border fills around the circle and the icon turns to stop.
+ */
+@Composable
+fun RecordCircle(mode: CircleMode, level: Float, hold: HoldState, modifier: Modifier = Modifier) {
     val breath by rememberInfiniteTransition(label = "breath").animateFloat(
         initialValue = 0.96f,
         targetValue = 1.04f,
@@ -82,63 +174,11 @@ fun RecordCircle(
     )
     val core by animateFloatAsState(if (mode == CircleMode.Idle) 0f else 1f, tween(300), label = "core")
     val coreAlpha by animateFloatAsState(if (mode == CircleMode.Paused) 0.35f else 1f, tween(300), label = "coreAlpha")
+    // Press feedback wherever the screen is touched.
+    val pressScale by animateFloatAsState(if (hold.pressed) 0.95f else 1f, tween(120), label = "press")
+    val colors = MurmurTheme.colors
 
-    val hold = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
-    val tap by rememberUpdatedState(onTap)
-    val holdDone by rememberUpdatedState(onHoldComplete)
-    val canHold = onHoldComplete != null
-    // True only while the ring is filling (not during the short pre-delay, not while it rewinds).
-    val holding = hold.value > 0f && hold.targetValue == 1f
-
-    val tapLabel = when (mode) {
-        CircleMode.Idle -> "Start recording"
-        CircleMode.Recording -> "Pause recording"
-        CircleMode.Paused -> "Resume recording"
-    }
-
-    Box(
-        modifier = modifier
-            .size(240.dp)
-            .clip(CircleShape)
-            .semantics {
-                role = Role.Button
-                onClick(tapLabel) { tap(); true }
-                if (canHold) onLongClick("Finish recording") { holdDone?.invoke(); true }
-            }
-            .pointerInput(canHold) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    var completed = false
-                    val holdJob = if (canHold) {
-                        scope.launch {
-                            hold.snapTo(0f)
-                            hold.animateTo(1f, tween(HOLD_MS, delayMillis = HOLD_DELAY_MS, easing = LinearEasing))
-                            completed = true
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            holdDone?.invoke()
-                            hold.snapTo(0f)
-                        }
-                    } else {
-                        null
-                    }
-                    val up = waitForUpOrCancellation()
-                    if (!completed) {
-                        holdJob?.cancel()
-                        scope.launch { hold.animateTo(0f, tween(150)) }
-                        val quick = up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
-                        if (quick) {
-                            up.consume()
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            tap()
-                        }
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val colors = MurmurTheme.colors
+    Box(modifier.size(240.dp).scale(pressScale), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val base = size.minDimension / 2f * 0.6f
             val ringScale = when (mode) {
@@ -158,13 +198,14 @@ fun RecordCircle(
                 )
             }
             // Hold-to-finish progress around the outer edge.
-            if (hold.value > 0f) {
+            val progress = hold.progress.value
+            if (progress > 0f) {
                 val stroke = 4.dp.toPx()
                 val r = size.minDimension / 2f - stroke
                 drawArc(
                     color = colors.primary,
                     startAngle = -90f,
-                    sweepAngle = 360f * hold.value,
+                    sweepAngle = 360f * progress,
                     useCenter = false,
                     topLeft = Offset(center.x - r, center.y - r),
                     size = Size(r * 2, r * 2),
@@ -175,7 +216,7 @@ fun RecordCircle(
         Icon(
             imageVector = when {
                 // While a hold is filling the ring, show what letting it complete will do.
-                holding -> Icons.Rounded.Stop
+                hold.holding -> Icons.Rounded.Stop
                 mode == CircleMode.Idle -> Icons.Rounded.Mic
                 mode == CircleMode.Recording -> Icons.Rounded.Pause
                 else -> Icons.Rounded.PlayArrow
