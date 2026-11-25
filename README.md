@@ -26,6 +26,8 @@ Everything stays on your device. No account, no cloud.
 
 Or open the project in Android Studio and press **Run**.
 
+**Release:** add a git-ignored `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), then run `./gradlew bundleRelease` for Play (AAB) or `./gradlew assembleRelease` for an APK.
+
 ## Tech
 
 Kotlin · Jetpack Compose · Room · Media3 · AudioRecord + MediaCodec
