@@ -43,6 +43,7 @@ private val STEPS = listOf(
     "Tap again to pause, and once more to resume. Going back while recording keeps it as a draft to carry on later.",
     "Press and hold to finish. The murmur is saved right away.",
     "Swipe up, or tap Murmur at the bottom, to see your murmurs. Tap one to play it.",
+    "Press and hold a murmur to rename it, or swipe it left to delete it. While playing one, the ⋮ menu does both.",
 )
 
 /** What Murmur is, how to use it, and where the recordings live. Back or swipe down closes it. */
@@ -79,8 +80,7 @@ fun InfoSheet(onDismiss: () -> Unit) {
             Text("Murmur: Voice Journal", style = type.heading)
             Spacer(Modifier.height(8.dp))
             Text(
-                "A voice journal. Open it, speak, and your thoughts are saved, with nothing to set up " +
-                    "or fill in. Everything stays on your phone.",
+                "Think out loud. Everything stays on your phone.",
                 style = type.body,
             )
 
@@ -96,8 +96,7 @@ fun InfoSheet(onDismiss: () -> Unit) {
             Text(path, style = type.caption, color = colors.textMuted)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Finished murmurs are saved here, so you can open or back them up with any file manager. " +
-                    "A recording you haven't finished stays inside the app until you do.",
+                "Finished murmurs are saved here, so you can open or back them up with any file manager.",
                 style = type.caption,
                 color = colors.textMuted,
             )
