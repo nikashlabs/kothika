@@ -60,7 +60,7 @@ class RecordingService : Service() {
         startInForeground()
 
         val now = System.currentTimeMillis()
-        val dir = File(filesDir, RECORDINGS_DIR).apply { mkdirs() }
+        val dir = recordingsDir(this).apply { mkdirs() }
         val raw = File(dir, "murmur_$now.aac")
         lateinit var newSession: RecordingSession
         newSession = RecordingSession(raw) { elapsedMs, level ->
@@ -227,6 +227,9 @@ class RecordingService : Service() {
         private const val MIN_RECORDING_MS = 1_000L
         private const val MAX_RECORDING_MS = 4 * 60 * 60 * 1000L
         const val RECORDINGS_DIR = "recordings"
+
+        /** Where recordings are saved. The info screen shows this same path. */
+        fun recordingsDir(context: Context): File = File(context.filesDir, RECORDINGS_DIR)
 
         fun start(context: Context) = ContextCompat.startForegroundService(
             context, Intent(context, RecordingService::class.java).setAction(ACTION_START),

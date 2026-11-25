@@ -77,7 +77,7 @@ private fun MurmurColors.toScheme(dark: Boolean): ColorScheme {
         error = error, onError = bg,
         errorContainer = surface, onErrorContainer = error,
         outline = border, outlineVariant = border,
-        scrim = text,
+        scrim = Light.text, // ink in both themes: a scrim should dim, never lighten
         surfaceBright = surface, surfaceDim = bg,
         surfaceContainerLowest = bg, surfaceContainerLow = surface,
         surfaceContainer = surface, surfaceContainerHigh = surface,

@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
@@ -179,6 +184,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by RecorderState.state.collectAsStateWithLifecycle()
     var micDenied by rememberSaveable { mutableStateOf(false) }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
 
     val requestMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micDenied = !granted
@@ -274,7 +280,15 @@ private fun Recorder(modifier: Modifier = Modifier) {
                 }
             }
         }
+        // Consumes its own taps, so it never starts a recording.
+        IconButton(
+            onClick = { showInfo = true },
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp),
+        ) {
+            Icon(Icons.Outlined.Info, contentDescription = "About Murmur", tint = MurmurTheme.colors.textMuted)
+        }
     }
+    if (showInfo) InfoSheet(onDismiss = { showInfo = false })
 }
 
 @Composable
