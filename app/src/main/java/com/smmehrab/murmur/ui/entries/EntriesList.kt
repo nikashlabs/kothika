@@ -71,7 +71,7 @@ class EntriesViewModel(private val app: MurmurApp) : ViewModel() {
     fun rename(entry: Entry, title: String) {
         val clean = titleOrDefault(entry, title)
         if (clean == entry.title) return
-        viewModelScope.launch { dao.rename(entry.id, clean, System.currentTimeMillis()) }
+        app.renameEntry(entry, clean)
     }
 
     fun delete(entry: Entry) = pendingDeletes.update { it + (entry.id to entry) }

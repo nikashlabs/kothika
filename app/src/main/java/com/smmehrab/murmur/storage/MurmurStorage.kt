@@ -11,6 +11,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.smmehrab.murmur.data.Entry
+import com.smmehrab.murmur.ui.formatTimestamp
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,6 +33,7 @@ object MurmurStorage {
     private const val TAG = "MurmurStorage"
     const val FOLDER = "Murmur"
     private val RELATIVE_PATH = "${Environment.DIRECTORY_DOCUMENTS}/$FOLDER"
+    private const val MAX_NAME_LENGTH = 100
 
     /** Where finished murmurs are saved, for display. Same location [publish] writes to. */
     fun displayPath(): String = File(Environment.getExternalStorageDirectory(), RELATIVE_PATH).absolutePath
@@ -45,6 +48,78 @@ object MurmurStorage {
     /** File name (without extension) for a murmur finished at [finishedAt]. Transcripts will reuse it. */
     fun baseName(finishedAt: Long): String =
         "Murmur " + SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date(finishedAt))
+
+    /**
+     * File name (without extension) for [entry]: its title, or the finish-time name while it
+     * still has the default title. Characters file systems reject become "_".
+     */
+    fun baseName(entry: Entry): String {
+        if (entry.title == formatTimestamp(entry.createdAt)) return baseName(entry.createdAt)
+        val clean = entry.title
+            .replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_")
+            .take(MAX_NAME_LENGTH)
+            .trim()
+            .trimEnd('.')
+        return clean.ifEmpty { baseName(entry.createdAt) }
+    }
+
+    /**
+     * Renames a shared file to `[baseName].[extension]`, adding " (1)", " (2)"… if the name is
+     * taken. Returns the new location (unchanged on Android 10+), or null if it couldn't be
+     * renamed, e.g. the file was moved or Murmur was reinstalled and no longer owns it.
+     */
+    fun rename(context: Context, location: String, baseName: String, extension: String, mimeType: String): String? =
+        try {
+            when {
+                location.startsWith("content://") -> renameInMediaStore(context, Uri.parse(location), baseName, extension)
+                location.startsWith("/") -> renameFile(context, File(location), baseName, extension, mimeType)
+                else -> null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not rename $location", e)
+            null
+        }
+
+    private fun renameInMediaStore(context: Context, uri: Uri, baseName: String, extension: String): String? {
+        val resolver = context.contentResolver
+        val current = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return null
+        for (name in candidateNames(baseName, extension)) {
+            if (name == current) return uri.toString()
+            if (nameTaken(context, name)) continue
+            // Fails if another app's file (invisible to us) already has the name; try the next one.
+            val ok = runCatching {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }, null, null) > 0
+            }.getOrDefault(false)
+            if (ok) return uri.toString()
+        }
+        return null
+    }
+
+    private fun nameTaken(context: Context, displayName: String): Boolean =
+        context.contentResolver.query(
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            arrayOf("$RELATIVE_PATH/", displayName),
+            null,
+        )?.use { it.count > 0 } ?: false
+
+    private fun renameFile(context: Context, file: File, baseName: String, extension: String, mimeType: String): String? {
+        if (!file.exists()) return null
+        for (name in candidateNames(baseName, extension)) {
+            val dst = File(file.parentFile, name)
+            if (dst == file) return file.absolutePath
+            if (dst.exists()) continue
+            if (!file.renameTo(dst)) return null
+            MediaScannerConnection.scanFile(context, arrayOf(file.path, dst.path), arrayOf(mimeType, mimeType), null)
+            return dst.absolutePath
+        }
+        return null
+    }
+
+    private fun candidateNames(baseName: String, extension: String) =
+        sequenceOf("$baseName.$extension") + (1..99).asSequence().map { "$baseName ($it).$extension" }
 
     /**
      * Copies [src] into Documents/Murmur as `[baseName].[extension]`.

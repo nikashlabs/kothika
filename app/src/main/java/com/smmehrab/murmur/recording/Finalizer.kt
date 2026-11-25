@@ -51,6 +51,22 @@ internal object Finalizer {
         return Result.Saved
     }
 
+    /** Renames [entry]'s shared file to match its title. */
+    suspend fun syncFileName(context: Context, dao: EntryDao, entry: Entry) {
+        if (MurmurStorage.isPrivate(entry.audioPath)) return
+        val moved = MurmurStorage.rename(
+            context, entry.audioPath, MurmurStorage.baseName(entry), extension = "m4a", mimeType = "audio/mp4",
+        )
+        if (moved != null && moved != entry.audioPath) dao.setAudioPath(entry.id, moved)
+    }
+
+    /** Catches up files of murmurs renamed before file names followed titles. */
+    suspend fun syncRenamedFiles(context: Context, dao: EntryDao) {
+        dao.completedInSharedFolder()
+            .filter { it.title != formatTimestamp(it.createdAt) }
+            .forEach { syncFileName(context, dao, it) }
+    }
+
     /** Moves finished murmurs from private storage to the shared folder, keeping their dates. */
     suspend fun moveToSharedFolder(context: Context, dao: EntryDao) {
         if (!MurmurStorage.canWrite(context)) return
@@ -58,7 +74,7 @@ internal object Finalizer {
             val file = File(context.filesDir, entry.audioPath)
             if (!file.exists()) continue
             val shared = MurmurStorage.publish(
-                context, file, MurmurStorage.baseName(entry.createdAt), extension = "m4a", mimeType = "audio/mp4",
+                context, file, MurmurStorage.baseName(entry), extension = "m4a", mimeType = "audio/mp4",
             ) ?: return // Folder not writable right now; try again next launch.
             dao.setAudioPath(entry.id, shared)
             file.delete()

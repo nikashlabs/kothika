@@ -47,5 +47,6 @@ object Recovery {
         drafts.firstOrNull()?.let { RecorderState.showDraft(it.durationMs) }
 
         Finalizer.moveToSharedFolder(context, dao)
+        Finalizer.syncRenamedFiles(context, dao)
     }
 }

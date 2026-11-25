@@ -26,11 +26,18 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE status = 'COMPLETE' AND audio_path NOT LIKE 'content://%' AND audio_path NOT LIKE '/%'")
     suspend fun completedInPrivateStorage(): List<Entry>
 
+    /** Finished murmurs in the shared folder. */
+    @Query("SELECT * FROM entries WHERE status = 'COMPLETE' AND (audio_path LIKE 'content://%' OR audio_path LIKE '/%')")
+    suspend fun completedInSharedFolder(): List<Entry>
+
     @Insert
     suspend fun insert(entry: Entry): Long
 
     @Update
     suspend fun update(entry: Entry)
+
+    @Query("SELECT * FROM entries WHERE id = :id")
+    suspend fun get(id: Long): Entry?
 
     @Query("UPDATE entries SET title = :title, updated_at = :now WHERE id = :id")
     suspend fun rename(id: Long, title: String, now: Long)

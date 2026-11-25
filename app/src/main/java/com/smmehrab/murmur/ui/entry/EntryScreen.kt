@@ -164,11 +164,7 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
                 onRename = { raw ->
                     editingTitle = false
                     val clean = titleOrDefault(current, raw)
-                    if (clean != current.title) {
-                        app.appScope.launch {
-                            app.database.entryDao().rename(current.id, clean, System.currentTimeMillis())
-                        }
-                    }
+                    if (clean != current.title) app.renameEntry(current, clean)
                 },
             )
 
