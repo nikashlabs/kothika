@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -119,7 +118,7 @@ fun EntriesList(
             list.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "No murmurs yet",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MurmurTheme.type.body,
                     color = MurmurTheme.colors.textMuted,
                 )
             }
@@ -208,24 +207,24 @@ private fun EntryRow(
                 TitleEditor(
                     initial = entry.title,
                     onDone = onRename,
-                    textStyle = MaterialTheme.typography.bodyLarge,
+                    textStyle = MurmurTheme.type.body,
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Text(entry.title, style = MaterialTheme.typography.bodyLarge)
+                Text(entry.title, style = MurmurTheme.type.body)
             }
             // The default title is the timestamp; don't show it twice.
             if (entry.title != timestamp || editing) {
                 Text(
                     timestamp,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MurmurTheme.type.caption,
                     color = MurmurTheme.colors.textMuted,
                 )
             }
         }
         Text(
             formatDuration(entry.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MurmurTheme.type.caption,
             color = MurmurTheme.colors.textMuted,
         )
     }
@@ -235,7 +234,7 @@ private fun EntryRow(
 private fun MonthHeader(month: String) {
     Text(
         text = month,
-        style = MaterialTheme.typography.labelLarge,
+        style = MurmurTheme.type.title,
         color = MurmurTheme.colors.textMuted,
         modifier = Modifier
             .fillMaxWidth()

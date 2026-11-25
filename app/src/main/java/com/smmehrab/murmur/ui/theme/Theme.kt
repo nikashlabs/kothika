@@ -9,8 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 
 /**
  * Bone and ink: the app's only colors. Light and dark use the same two, swapped.
@@ -54,6 +56,7 @@ private val Dark = MurmurColors(
 )
 
 private val LocalMurmurColors = staticCompositionLocalOf { Light }
+private val LocalMurmurType = staticCompositionLocalOf { murmurType(dark = false, fontScale = 1f) }
 
 /** Material components (dialogs, menus, sliders, snackbars) read these, so map every slot to a token. */
 private fun MurmurColors.toScheme(dark: Boolean): ColorScheme {
@@ -85,12 +88,16 @@ private fun MurmurColors.toScheme(dark: Boolean): ColorScheme {
 object MurmurTheme {
     val colors: MurmurColors
         @Composable @ReadOnlyComposable get() = LocalMurmurColors.current
+    val type: MurmurType
+        @Composable @ReadOnlyComposable get() = LocalMurmurType.current
 }
 
 @Composable
 fun MurmurTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val colors = if (dark) Dark else Light
-    CompositionLocalProvider(LocalMurmurColors provides colors) {
-        MaterialTheme(colorScheme = colors.toScheme(dark), content = content)
+    val fontScale = LocalDensity.current.fontScale
+    val type = remember(dark, fontScale) { murmurType(dark, fontScale) }
+    CompositionLocalProvider(LocalMurmurColors provides colors, LocalMurmurType provides type) {
+        MaterialTheme(colorScheme = colors.toScheme(dark), typography = type.toMaterial(), content = content)
     }
 }

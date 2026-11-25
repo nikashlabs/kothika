@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smmehrab.murmur.recording.RecState
@@ -68,7 +66,13 @@ import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.theme.MurmurTheme
 import kotlinx.coroutines.delay
 
-private val PANEL_HEADER = 76.dp
+/** Handle bar and spacing around the "Murmur" label; the label's own height is added at runtime. */
+private val PANEL_HEADER_CHROME = 46.dp
+
+/** Grows with the system text size so the label is never clipped. */
+@Composable
+private fun panelHeaderHeight() =
+    PANEL_HEADER_CHROME + with(LocalDensity.current) { MurmurTheme.type.heading.lineHeight.toDp() }
 private const val SWIPE_UP_DP = 48
 
 /**
@@ -105,7 +109,7 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
         val fullHeight = maxHeight
         BottomSheetScaffold(
             scaffoldState = scaffoldState,
-            sheetPeekHeight = PANEL_HEADER + navBar,
+            sheetPeekHeight = panelHeaderHeight() + navBar,
             sheetContainerColor = MurmurTheme.colors.surface,
             sheetContentColor = MurmurTheme.colors.text,
             sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -148,7 +152,7 @@ private fun PanelHeader(expanded: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(PANEL_HEADER)
+            .height(panelHeaderHeight())
             .clickable(onClickLabel = if (expanded) "Hide murmurs" else "Show murmurs", onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -163,7 +167,7 @@ private fun PanelHeader(expanded: Boolean, onClick: () -> Unit) {
         // Doubles as the app's name and the way into the list.
         Text(
             "Murmur",
-            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 1.sp),
+            style = MurmurTheme.type.heading,
             color = MurmurTheme.colors.text,
         )
     }
@@ -227,7 +231,9 @@ private fun Recorder(modifier: Modifier = Modifier) {
             onHoldComplete = if (active) ({ RecordingService.stop(context) }) else null,
         )
         Spacer(Modifier.height(24.dp))
-        Text(
+        // As tall as the timer, so switching between timer and "Tap to start" doesn't move the circle.
+        val timerHeight = with(LocalDensity.current) { MurmurTheme.type.timer.lineHeight.toDp() }
+        Box(Modifier.height(timerHeight), contentAlignment = Alignment.Center) { Text(
             text = when (val s = state) {
                 is RecState.Recording -> formatDuration(s.elapsedMs)
                 is RecState.Paused -> formatDuration(s.elapsedMs)
@@ -235,9 +241,9 @@ private fun Recorder(modifier: Modifier = Modifier) {
                 RecState.Saved -> "Saved"
                 RecState.Idle -> "Tap to start"
             },
-            style = MaterialTheme.typography.titleMedium,
+            style = if (active) MurmurTheme.type.timer else MurmurTheme.type.title,
             color = if (mode == CircleMode.Paused) MurmurTheme.colors.textMuted else Color.Unspecified,
-        )
+        ) }
         Spacer(Modifier.height(8.dp))
         // Fixed height so the circle doesn't jump between states.
         Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
@@ -263,7 +269,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
 private fun Hint(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
+        style = MurmurTheme.type.caption,
         color = MurmurTheme.colors.textMuted,
     )
 }
@@ -273,7 +279,7 @@ private fun MicDenied(onOpenSettings: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = "Murmur needs microphone access to record.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MurmurTheme.type.body,
             color = MurmurTheme.colors.textMuted,
             textAlign = TextAlign.Center,
         )

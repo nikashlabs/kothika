@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -189,8 +188,8 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val shown = if (dragging) (dragFraction * total).toLong() else position
-                Text(formatDuration(shown), style = MaterialTheme.typography.bodySmall, color = MurmurTheme.colors.textMuted)
-                Text(formatDuration(total), style = MaterialTheme.typography.bodySmall, color = MurmurTheme.colors.textMuted)
+                Text(formatDuration(shown), style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
+                Text(formatDuration(total), style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
             }
 
             Spacer(Modifier.height(24.dp))
@@ -283,11 +282,11 @@ private fun TitleBlock(
                 TitleEditor(
                     initial = title,
                     onDone = onRename,
-                    textStyle = MaterialTheme.typography.headlineSmall,
+                    textStyle = MurmurTheme.type.heading,
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Text(title, style = MurmurTheme.type.heading)
             }
         }
         // Rename and delete are infrequent, so they live behind a menu.
@@ -328,7 +327,7 @@ private fun TitleBlock(
     if (title != timestamp || editing) {
         Text(
             timestamp,
-            style = MaterialTheme.typography.bodySmall,
+            style = MurmurTheme.type.caption,
             color = MurmurTheme.colors.textMuted,
         )
     }
@@ -348,7 +347,7 @@ private fun TranscriptionSection() {
     ) {
         Text(
             "Transcription coming soon",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MurmurTheme.type.body,
             color = MurmurTheme.colors.textMuted,
         )
     }
