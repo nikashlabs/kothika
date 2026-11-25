@@ -76,7 +76,7 @@ fun InfoSheet(onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Text("Murmur", style = type.heading)
+            Text("Murmur: Voice Journal", style = type.heading)
             Spacer(Modifier.height(8.dp))
             Text(
                 "A voice journal. Open it, speak, and your thoughts are saved, with nothing to set up " +
