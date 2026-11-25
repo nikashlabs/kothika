@@ -8,6 +8,9 @@ sealed interface RecState {
     data object Idle : RecState
     data class Recording(val elapsedMs: Long, val level: Float) : RecState
     data class Paused(val elapsedMs: Long) : RecState
+
+    /** A paused recording saved when the app was closed; nothing is running. Tap resumes it. */
+    data class Draft(val elapsedMs: Long) : RecState
     data object Saving : RecState
     data object Saved : RecState
 }
@@ -19,6 +22,11 @@ object RecorderState {
 
     internal fun set(value: RecState) {
         _state.value = value
+    }
+
+    /** Shows a draft found at launch, unless something has already started. */
+    internal fun showDraft(elapsedMs: Long) {
+        _state.compareAndSet(RecState.Idle, RecState.Draft(elapsedMs))
     }
 
     /** UI calls this after showing the "saved" confirmation. */

@@ -7,6 +7,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
 /**
@@ -69,6 +70,32 @@ object Adts {
             muxer.stop()
         } finally {
             muxer.release()
+        }
+        return frames * SAMPLES_PER_FRAME * 1000L / SAMPLE_RATE
+    }
+
+    /**
+     * Cuts a partly written last frame (left by a crash or dead battery) off the end, so new
+     * frames can be appended cleanly. Returns the duration of the whole frames kept, in ms.
+     */
+    fun trimToWholeFrames(file: File): Long {
+        var frames = 0L
+        var good = 0L
+        RandomAccessFile(file, "rw").use { raf ->
+            val length = raf.length()
+            val head = ByteArray(7)
+            while (good + 7 <= length) {
+                raf.seek(good)
+                raf.readFully(head)
+                if (head[0] != 0xFF.toByte() || (head[1].toInt() and 0xF0) != 0xF0) break
+                val frameLen = ((head[3].toInt() and 3) shl 11) or
+                    ((head[4].toInt() and 0xFF) shl 3) or
+                    ((head[5].toInt() and 0xFF) shr 5)
+                if (frameLen < 7 || good + frameLen > length) break
+                good += frameLen
+                frames++
+            }
+            if (good < length) raf.setLength(good)
         }
         return frames * SAMPLES_PER_FRAME * 1000L / SAMPLE_RATE
     }

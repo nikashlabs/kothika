@@ -1,7 +1,6 @@
 package com.smmehrab.murmur.ui.entry
 
 import com.smmehrab.murmur.ui.theme.MurmurTheme
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +67,10 @@ import com.smmehrab.murmur.MurmurApp
 import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatTimestamp
 import kotlinx.coroutines.delay
-import java.io.File
+import com.smmehrab.murmur.storage.MurmurStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 
 private const val SKIP_MS = 10_000L
 
@@ -123,9 +125,13 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
     }
 
     val audioPath = entry?.audioPath
+    // Murmurs live in a shared folder, so the file can be deleted or moved outside the app.
+    val fileMissing by produceState(false, audioPath) {
+        value = audioPath != null && withContext(Dispatchers.IO) { !MurmurStorage.exists(context, audioPath) }
+    }
     LaunchedEffect(audioPath) {
         if (audioPath == null) return@LaunchedEffect
-        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(context.filesDir, audioPath))))
+        player.setMediaItem(MediaItem.fromUri(MurmurStorage.uri(context, audioPath)))
         player.prepare()
     }
 
@@ -167,6 +173,16 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
             )
 
             Spacer(Modifier.height(48.dp))
+
+            if (fileMissing) {
+                Text(
+                    "The audio file for this murmur is missing. It may have been moved or deleted " +
+                        "outside Murmur (Documents/${MurmurStorage.FOLDER}).",
+                    style = MurmurTheme.type.body,
+                    color = MurmurTheme.colors.error,
+                )
+                Spacer(Modifier.height(24.dp))
+            }
 
             Slider(
                 value = fraction.coerceIn(0f, 1f),

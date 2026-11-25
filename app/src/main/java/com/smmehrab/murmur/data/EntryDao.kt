@@ -14,9 +14,17 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id")
     fun observe(id: Long): Flow<Entry?>
 
-    /** Recordings that never finished saving (app killed, crash, battery). */
+    /** Recordings not yet finished: in progress when the app died, or saved as drafts. */
     @Query("SELECT * FROM entries WHERE status != 'COMPLETE'")
     suspend fun unfinished(): List<Entry>
+
+    /** Drafts, newest first. Normally there's at most one. */
+    @Query("SELECT * FROM entries WHERE status = 'DRAFT' ORDER BY updated_at DESC")
+    suspend fun drafts(): List<Entry>
+
+    /** Finished murmurs still in private storage (recorded before the shared folder, or when it couldn't be written). */
+    @Query("SELECT * FROM entries WHERE status = 'COMPLETE' AND audio_path NOT LIKE 'content://%' AND audio_path NOT LIKE '/%'")
+    suspend fun completedInPrivateStorage(): List<Entry>
 
     @Insert
     suspend fun insert(entry: Entry): Long
@@ -32,6 +40,19 @@ interface EntryDao {
             "updated_at = :now WHERE id = :id",
     )
     suspend fun finish(id: Long, audioPath: String, durationMs: Long, status: EntryStatus, now: Long)
+
+    /** A murmur is dated and (by default) titled by when it was finished. */
+    @Query(
+        "UPDATE entries SET audio_path = :audioPath, duration_ms = :durationMs, title = :title, " +
+            "created_at = :finishedAt, updated_at = :finishedAt, status = 'COMPLETE' WHERE id = :id",
+    )
+    suspend fun complete(id: Long, audioPath: String, durationMs: Long, title: String, finishedAt: Long)
+
+    @Query("UPDATE entries SET status = :status, updated_at = :now WHERE id = :id")
+    suspend fun setStatus(id: Long, status: EntryStatus, now: Long)
+
+    @Query("UPDATE entries SET audio_path = :audioPath WHERE id = :id")
+    suspend fun setAudioPath(id: Long, audioPath: String)
 
     @Query("DELETE FROM entries WHERE id = :id")
     suspend fun delete(id: Long)

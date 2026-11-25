@@ -1,6 +1,7 @@
 package com.smmehrab.murmur.ui.home
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smmehrab.murmur.recording.RecState
+import com.smmehrab.murmur.storage.MurmurStorage
 import com.smmehrab.murmur.recording.RecorderState
 import com.smmehrab.murmur.recording.RecordingService
 import com.smmehrab.murmur.ui.formatDuration
@@ -107,7 +109,7 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
     fun collapse() = scope.launch { sheet.partialExpand() }
 
     // Back, in order: the info sheet closes itself (its own window); an open list collapses;
-    // otherwise save any recording in progress and close the app.
+    // otherwise keep any recording in progress as a draft and close the app.
     val context = LocalContext.current
     val activity = LocalActivity.current
     var exiting by remember { mutableStateOf(false) }
@@ -115,10 +117,10 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
         exiting = true
         scope.launch {
             val s = RecorderState.state.value
-            if (s is RecState.Recording || s is RecState.Paused) RecordingService.stop(context)
-            // Leave only once the file is finalised, so an interrupted save can't corrupt it.
+            if (s is RecState.Recording || s is RecState.Paused) RecordingService.saveDraft(context)
+            // Leave only once the audio is safely written, so closing can't cut it short.
             withTimeoutOrNull(EXIT_SAVE_TIMEOUT_MS) {
-                RecorderState.state.first { it == RecState.Idle || it == RecState.Saved }
+                RecorderState.state.first { it == RecState.Idle || it == RecState.Saved || it is RecState.Draft }
             }
             RecorderState.acknowledgeSaved()
             // Closes the activity and removes it from recents. Not System.exit: the service must finish cleanly.
@@ -210,20 +212,26 @@ private fun Recorder(modifier: Modifier = Modifier) {
     var micDenied by rememberSaveable { mutableStateOf(false) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
 
-    val requestMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        micDenied = !granted
-        if (granted) RecordingService.start(context)
+    val requestPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val mic = results[Manifest.permission.RECORD_AUDIO] ?: hasMic(context)
+        micDenied = !mic
+        // Without storage access (Android 8–9 only) murmurs are kept inside the app instead.
+        if (mic) RecordingService.start(context)
     }
 
-    fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
-
+    /** Starts a new recording or carries on the draft. */
     fun start() {
-        if (hasMic()) {
+        val needed = buildList {
+            if (!hasMic(context)) add(Manifest.permission.RECORD_AUDIO)
+            if (!MurmurStorage.canWrite(context)) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (needed.isEmpty()) {
             micDenied = false
             RecordingService.start(context)
         } else {
-            requestMic.launch(Manifest.permission.RECORD_AUDIO)
+            requestPermissions.launch(needed.toTypedArray())
         }
     }
 
@@ -237,7 +245,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
 
     val mode = when (state) {
         is RecState.Recording -> CircleMode.Recording
-        is RecState.Paused -> CircleMode.Paused
+        is RecState.Paused, is RecState.Draft -> CircleMode.Paused
         else -> CircleMode.Idle
     }
     val active = mode != CircleMode.Idle
@@ -252,6 +260,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
                 when (state) {
                     is RecState.Recording -> RecordingService.pause(context)
                     is RecState.Paused -> RecordingService.resume(context)
+                    is RecState.Draft -> start()
                     RecState.Saving -> Unit
                     RecState.Idle, RecState.Saved -> start()
                 }
@@ -277,6 +286,7 @@ private fun Recorder(modifier: Modifier = Modifier) {
                     text = when (val s = state) {
                         is RecState.Recording -> formatDuration(s.elapsedMs)
                         is RecState.Paused -> formatDuration(s.elapsedMs)
+                        is RecState.Draft -> formatDuration(s.elapsedMs)
                         RecState.Saving -> "Saving…"
                         RecState.Saved -> "Saved"
                         RecState.Idle -> "Tap anywhere to start"
@@ -290,7 +300,13 @@ private fun Recorder(modifier: Modifier = Modifier) {
             Box(Modifier.height(96.dp), contentAlignment = Alignment.TopCenter) {
                 when (mode) {
                     CircleMode.Recording -> Hint("Tap to pause · Hold to finish")
-                    CircleMode.Paused -> Hint("Paused · Tap to resume · Hold to finish")
+                    CircleMode.Paused -> Hint(
+                        if (state is RecState.Draft) {
+                            "Unfinished · Tap to resume · Hold to finish"
+                        } else {
+                            "Paused · Tap to resume · Hold to finish"
+                        },
+                    )
                     CircleMode.Idle -> if (micDenied) {
                         MicDenied(onOpenSettings = {
                             context.startActivity(
@@ -314,6 +330,9 @@ private fun Recorder(modifier: Modifier = Modifier) {
     }
     if (showInfo) InfoSheet(onDismiss = { showInfo = false })
 }
+
+private fun hasMic(context: Context) =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
 @Composable
 private fun Hint(text: String) {

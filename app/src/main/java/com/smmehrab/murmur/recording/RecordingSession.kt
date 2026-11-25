@@ -26,6 +26,9 @@ import kotlin.math.sqrt
  */
 class RecordingSession(
     private val output: File,
+    /** Carry on a draft: new ADTS frames simply follow the ones already in [output]. */
+    private val append: Boolean = false,
+    alreadyRecordedMs: Long = 0,
     private val onProgress: (elapsedMs: Long, level: Float) -> Unit,
 ) {
     private val sampleRate = Adts.SAMPLE_RATE
@@ -36,7 +39,7 @@ class RecordingSession(
     @Volatile private var running = false
     @Volatile var paused = false
         private set
-    @Volatile private var recordedSamples = 0L
+    @Volatile private var recordedSamples = alreadyRecordedMs * Adts.SAMPLE_RATE / 1000
     private var queuedSamples = 0L
     private val lock = ReentrantLock()
     private val resumed = lock.newCondition()
@@ -92,7 +95,7 @@ class RecordingSession(
     private fun loop() {
         val pcm = ShortArray(CHUNK)
         val info = MediaCodec.BufferInfo()
-        BufferedOutputStream(FileOutputStream(output)).use { out ->
+        BufferedOutputStream(FileOutputStream(output, append)).use { out ->
             try {
                 record.startRecording()
                 while (running) {

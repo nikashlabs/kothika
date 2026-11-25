@@ -9,6 +9,8 @@ Everything stays on your device. No account, no cloud.
 - Tap anywhere to record, tap to pause, hold to finish; the circle reacts to your voice.
 - Entries saved with a timestamp title.
 - Swipe up for the list (by month): rename, delete, play back.
+- Going back mid-recording keeps it as a draft; reopen to carry on (also after a crash).
+- Finished murmurs are saved to `Documents/Murmur/`, dated by when they were finished.
 - Light and dark themes follow the system.
 
 ## Requirements

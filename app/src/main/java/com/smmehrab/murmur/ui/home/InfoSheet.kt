@@ -31,17 +31,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.smmehrab.murmur.BuildConfig
-import com.smmehrab.murmur.recording.RecordingService
+import com.smmehrab.murmur.storage.MurmurStorage
 import com.smmehrab.murmur.ui.theme.MurmurTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val STEPS = listOf(
     "Tap anywhere to start recording.",
-    "Tap again to pause, and once more to resume.",
+    "Tap again to pause, and once more to resume. Going back while recording keeps it as a draft to carry on later.",
     "Press and hold to finish. The murmur is saved right away.",
     "Swipe up, or tap Murmur at the bottom, to see your murmurs. Tap one to play it.",
 )
@@ -50,9 +49,8 @@ private val STEPS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InfoSheet(onDismiss: () -> Unit) {
-    val context = LocalContext.current
     // Read from the code that saves the files, so it can't drift from the real location.
-    val path = remember { RecordingService.recordingsDir(context).absolutePath }
+    val path = remember { MurmurStorage.displayPath() }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
@@ -98,7 +96,8 @@ fun InfoSheet(onDismiss: () -> Unit) {
             Text(path, style = type.caption, color = colors.textMuted)
             Spacer(Modifier.height(4.dp))
             Text(
-                "This is Murmur's private storage. Other apps, including file managers, can't open it.",
+                "Finished murmurs are saved here, so you can open or back them up with any file manager. " +
+                    "A recording you haven't finished stays inside the app until you do.",
                 style = type.caption,
                 color = colors.textMuted,
             )

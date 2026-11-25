@@ -23,77 +23,100 @@ import com.smmehrab.murmur.data.EntryStatus
 import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatTimestamp
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * Owns a recording while it runs. Foreground (microphone type) so it keeps going
  * with the screen off or the app in the background.
+ *
+ * Commands run one at a time, in order, on a single background thread, so a stop can never
+ * overtake the start before it.
  */
 class RecordingService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var session: RecordingSession? = null
-    private var rawFile: File? = null
-    private var entryId: Deferred<Long>? = null
+    private var entry: Entry? = null
     private var wakeLock: PowerManager.WakeLock? = null
+
+    private val dao get() = (application as MurmurApp).database.entryDao()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START -> start()
-            ACTION_PAUSE -> pause()
-            ACTION_RESUME -> resume()
-            ACTION_STOP -> stop()
+        val action = intent?.action
+        // startForegroundService() requires this promptly, before any queued work.
+        if (action == ACTION_START) startInForeground()
+        scope.launch {
+            when (action) {
+                ACTION_START -> start()
+                ACTION_PAUSE -> pause()
+                ACTION_RESUME -> resume()
+                ACTION_STOP -> stop()
+                ACTION_SAVE_DRAFT -> saveDraft()
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun start() {
+    /** Starts a new recording, or carries on the draft if there is one. */
+    private suspend fun start() {
         if (session != null) return
-        startInForeground()
-
+        val app = application as MurmurApp
+        app.recovery.join() // a cut-off recording must become a draft before we look for one
         val now = System.currentTimeMillis()
-        val dir = recordingsDir(this).apply { mkdirs() }
-        val raw = File(dir, "murmur_$now.aac")
+
+        val draft = dao.drafts().firstOrNull()
+        val target: Entry
+        val raw: File
+        val alreadyMs: Long
+        if (draft != null) {
+            raw = File(filesDir, draft.audioPath)
+            alreadyMs = Adts.trimToWholeFrames(raw)
+            target = draft
+        } else {
+            raw = File(recordingsDir(this).apply { mkdirs() }, "murmur_$now.aac")
+            alreadyMs = 0
+            val fresh = Entry(
+                title = formatTimestamp(now),
+                createdAt = now,
+                updatedAt = now,
+                durationMs = 0,
+                audioPath = "$RECORDINGS_DIR/${raw.name}",
+                status = EntryStatus.RECORDING,
+            )
+            target = fresh.copy(id = dao.insert(fresh))
+        }
+
         lateinit var newSession: RecordingSession
-        newSession = RecordingSession(raw) { elapsedMs, level ->
+        newSession = RecordingSession(raw, append = draft != null, alreadyRecordedMs = alreadyMs) { elapsedMs, level ->
             if (!newSession.paused) RecorderState.set(RecState.Recording(elapsedMs, level))
         }
         try {
             newSession.start()
         } catch (e: Exception) {
             Log.e(TAG, "Could not start recording", e)
-            raw.delete()
-            RecorderState.set(RecState.Idle)
+            if (draft == null) {
+                raw.delete()
+                dao.delete(target.id)
+                RecorderState.set(RecState.Idle)
+            } else {
+                RecorderState.set(RecState.Draft(alreadyMs))
+            }
             finish()
             return
         }
+        if (draft != null) dao.setStatus(target.id, EntryStatus.RECORDING, now)
 
         session = newSession
-        rawFile = raw
-        RecorderState.set(RecState.Recording(0, 0f))
+        entry = target
+        RecorderState.set(RecState.Recording(alreadyMs, 0f))
         acquireWakeLock()
-
-        val dao = (application as MurmurApp).database.entryDao()
-        entryId = scope.async {
-            dao.insert(
-                Entry(
-                    title = formatTimestamp(now),
-                    createdAt = now,
-                    updatedAt = now,
-                    durationMs = 0,
-                    audioPath = "$RECORDINGS_DIR/${raw.name}",
-                    status = EntryStatus.RECORDING,
-                ),
-            )
-        }
+        notify(buildNotification(paused = false, elapsedMs = alreadyMs))
     }
 
     private fun pause() {
@@ -114,40 +137,50 @@ class RecordingService : Service() {
         notify(buildNotification(paused = false, elapsedMs = current.elapsedMs))
     }
 
-    private fun stop() {
-        val current = session ?: return
-        val raw = rawFile!!
-        val pendingId = entryId!!
-        session = null
-        RecorderState.set(RecState.Saving)
-
-        scope.launch {
-            val recordedMs = current.stop()
-            val dao = (application as MurmurApp).database.entryDao()
-            val id = pendingId.await()
-            val now = System.currentTimeMillis()
-
-            if (recordedMs < MIN_RECORDING_MS) {
-                // Accidental double tap: keep nothing.
-                raw.delete()
-                dao.delete(id)
-                RecorderState.set(RecState.Idle)
-            } else {
-                val m4a = File(raw.parentFile, raw.nameWithoutExtension + ".m4a")
-                try {
-                    val durationMs = Adts.remuxToM4a(raw, m4a)
-                    raw.delete()
-                    dao.finish(id, "$RECORDINGS_DIR/${m4a.name}", durationMs, EntryStatus.COMPLETE, now)
-                } catch (e: Exception) {
-                    // Keep the raw AAC as a recoverable draft.
-                    Log.e(TAG, "Remux failed; keeping draft", e)
-                    m4a.delete()
-                    dao.finish(id, "$RECORDINGS_DIR/${raw.name}", recordedMs, EntryStatus.DRAFT, now)
-                }
-                RecorderState.set(RecState.Saved)
-            }
-            withContext(Dispatchers.Main) { finish() }
+    /** Finishes the recording in progress, or the draft if nothing is running. */
+    private suspend fun stop() {
+        val current = session
+        val target = if (current != null) {
+            current.stop()
+            entry
+        } else {
+            dao.drafts().firstOrNull()
         }
+        session = null
+        entry = null
+        if (target == null) {
+            finish()
+            return
+        }
+        RecorderState.set(RecState.Saving)
+        when (Finalizer.complete(this, dao, target)) {
+            Finalizer.Result.Saved -> RecorderState.set(RecState.Saved)
+            Finalizer.Result.Discarded -> RecorderState.set(RecState.Idle)
+            Finalizer.Result.Failed -> RecorderState.set(RecState.Draft(target.durationMs))
+        }
+        finish()
+    }
+
+    /** Pauses and keeps the recording as a draft to carry on later (Back while recording). */
+    private suspend fun saveDraft() {
+        val current = session
+        val target = entry
+        session = null
+        entry = null
+        if (current == null || target == null) {
+            finish()
+            return
+        }
+        val elapsedMs = current.stop()
+        if (elapsedMs < Finalizer.MIN_RECORDING_MS) {
+            File(filesDir, target.audioPath).delete()
+            dao.delete(target.id)
+            RecorderState.set(RecState.Idle)
+        } else {
+            dao.finish(target.id, target.audioPath, elapsedMs, EntryStatus.DRAFT, System.currentTimeMillis())
+            RecorderState.set(RecState.Draft(elapsedMs))
+        }
+        finish()
     }
 
     private fun acquireWakeLock() {
@@ -213,6 +246,7 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         releaseWakeLock()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -222,20 +256,25 @@ class RecordingService : Service() {
         private const val ACTION_STOP = "com.smmehrab.murmur.STOP"
         private const val ACTION_PAUSE = "com.smmehrab.murmur.PAUSE"
         private const val ACTION_RESUME = "com.smmehrab.murmur.RESUME"
+        private const val ACTION_SAVE_DRAFT = "com.smmehrab.murmur.SAVE_DRAFT"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
-        private const val MIN_RECORDING_MS = 1_000L
         private const val MAX_RECORDING_MS = 4 * 60 * 60 * 1000L
         const val RECORDINGS_DIR = "recordings"
 
-        /** Where recordings are saved. The info screen shows this same path. */
+        /** Private folder for recordings in progress and drafts; finished ones go to Documents/Murmur. */
         fun recordingsDir(context: Context): File = File(context.filesDir, RECORDINGS_DIR)
 
+        /** Starts a new recording, or carries on the draft if there is one. */
         fun start(context: Context) = ContextCompat.startForegroundService(
             context, Intent(context, RecordingService::class.java).setAction(ACTION_START),
         )
 
+        /** Finishes the recording in progress, or the draft. */
         fun stop(context: Context) = send(context, ACTION_STOP)
+
+        /** Pauses and keeps it as a draft to carry on later. */
+        fun saveDraft(context: Context) = send(context, ACTION_SAVE_DRAFT)
         fun pause(context: Context) = send(context, ACTION_PAUSE)
         fun resume(context: Context) = send(context, ACTION_RESUME)
 
