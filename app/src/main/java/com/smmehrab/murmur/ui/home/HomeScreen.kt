@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,6 +82,7 @@ private val PANEL_HEADER_CHROME = 46.dp
 private fun panelHeaderHeight() =
     PANEL_HEADER_CHROME + with(LocalDensity.current) { MurmurTheme.type.heading.lineHeight.toDp() }
 private const val SWIPE_UP_DP = 48
+private const val EXIT_SAVE_TIMEOUT_MS = 10_000L
 
 /**
  * One screen: the recorder, with the murmurs list in a pull-up panel.
@@ -102,7 +106,27 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
     fun expand() = scope.launch { sheet.expand() }
     fun collapse() = scope.launch { sheet.partialExpand() }
 
-    BackHandler(enabled = expanded) { collapse() }
+    // Back, in order: the info sheet closes itself (its own window); an open list collapses;
+    // otherwise save any recording in progress and close the app.
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var exiting by remember { mutableStateOf(false) }
+    BackHandler(enabled = !exiting) {
+        exiting = true
+        scope.launch {
+            val s = RecorderState.state.value
+            if (s is RecState.Recording || s is RecState.Paused) RecordingService.stop(context)
+            // Leave only once the file is finalised, so an interrupted save can't corrupt it.
+            withTimeoutOrNull(EXIT_SAVE_TIMEOUT_MS) {
+                RecorderState.state.first { it == RecState.Idle || it == RecState.Saved }
+            }
+            RecorderState.acknowledgeSaved()
+            // Closes the activity and removes it from recents. Not System.exit: the service must finish cleanly.
+            activity?.finishAndRemoveTask()
+        }
+    }
+    // Registered later, so it takes priority while the list is open (or opening).
+    BackHandler(enabled = expanded || expanding) { collapse() }
 
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
