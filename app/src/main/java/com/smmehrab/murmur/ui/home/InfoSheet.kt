@@ -96,12 +96,6 @@ fun InfoSheet(onDismiss: () -> Unit) {
 
             Section("Where recordings are stored")
             Text(path, style = type.caption, color = colors.textMuted)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Finished murmurs are saved here, so you can open or back them up with any file manager.",
-                style = type.caption,
-                color = colors.textMuted,
-            )
             Spacer(Modifier.height(12.dp))
             val context = LocalContext.current
             // No file manager that opens folders: copy the path instead, so it can be pasted into one.
