@@ -7,12 +7,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [Entry::class],
-    version = 3,
+    entities = [Entry::class, TranscriptSection::class],
+    version = 4,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // transcripts
         AutoMigration(from = 2, to = 3), // spoken language
+        AutoMigration(from = 3, to = 4), // transcript sections, by language
     ],
 )
 abstract class MurmurDatabase : RoomDatabase() {

@@ -129,8 +129,10 @@ internal class WhisperEngine private constructor(private val context: Long) {
 /** Finds the speech in a recording, so silence isn't transcribed (where Whisper invents words). */
 internal class VoiceDetector private constructor(private val handle: Long) {
 
-    /** Only the speech in 16 kHz [samples]; empty if nobody spoke. Null on failure. */
-    suspend fun speech(samples: FloatArray): FloatArray? = runInterruptible { WhisperNative.vadSpeech(handle, samples) }
+    /** Where the speech is in 16 kHz [samples]; empty if nobody spoke. Null on failure. */
+    suspend fun segments(samples: FloatArray): List<Segment>? = runInterruptible {
+        WhisperNative.vadSegments(handle, samples)?.toList()?.chunked(2) { (start, end) -> Segment(start, end) }
+    }
 
     fun close() = WhisperNative.vadFree(handle)
 

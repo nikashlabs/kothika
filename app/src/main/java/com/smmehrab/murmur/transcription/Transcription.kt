@@ -18,6 +18,7 @@ import com.smmehrab.murmur.MurmurApp
 import com.smmehrab.murmur.R
 import com.smmehrab.murmur.data.Entry
 import com.smmehrab.murmur.data.EntryDao
+import com.smmehrab.murmur.data.TranscriptSection
 import com.smmehrab.murmur.data.TranscriptStatus
 import com.smmehrab.murmur.storage.MurmurStorage
 import kotlinx.coroutines.CancellationException
@@ -46,9 +47,9 @@ object Transcription {
             .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
-    /** The user says [id] is in [language]: transcribe it again as that. */
-    suspend fun chooseLanguage(context: Context, dao: EntryDao, id: Long, language: String) {
-        dao.chooseLanguage(id, language)
+    /** Transcribe [id] again, all as [language], or detecting it section by section if null. */
+    suspend fun chooseLanguage(context: Context, dao: EntryDao, id: Long, language: String?) {
+        if (language == null) dao.detectLanguageAgain(id) else dao.chooseLanguage(id, language)
         enqueue(context)
     }
 
@@ -68,82 +69,140 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
     private val app = context.applicationContext as MurmurApp
     private val dao = app.database.entryDao()
 
-    /** One model in memory at a time; switched as needed (language ID, then transcription). */
-    private var loadedModel: String? = null
-    private var loaded: WhisperEngine? = null
-
-    private fun engine(model: String): WhisperEngine? {
-        if (loadedModel != model) {
-            loaded?.close()
-            loaded = WhisperEngine.open(app, model)
-            loadedModel = model
-        }
-        return loaded
-    }
-
-    /** Finds the speech; without it (it failed to load) everything is transcribed. */
+    // Loaded once per run (the whole queue), freed when it's done.
     private var voice: VoiceDetector? = null
+    private var detector: WhisperEngine? = null
+    private var english: WhisperEngine? = null
 
     override suspend fun doWork(): Result {
         app.recovery.join() // startup clean-up first, so nothing is transcribed twice
         if (dao.pendingTranscriptions() == 0) return Result.success()
         runInForeground()
-        voice = VoiceDetector.open(app)
         try {
+            voice = timed("voice detection model") { VoiceDetector.open(app) }
             while (true) {
                 val entry = dao.nextToTranscribe() ?: break
                 transcribe(entry)
             }
         } finally {
-            loaded?.close()
-            loaded = null
-            loadedModel = null
             voice?.close()
+            detector?.close()
+            english?.close()
             voice = null
+            detector = null
+            english = null
         }
         return Result.success()
     }
 
+    private fun detector(): WhisperEngine? =
+        detector ?: timed(WhisperEngine.LANGUAGE_ID) { WhisperEngine.open(app, WhisperEngine.LANGUAGE_ID) }
+            .also { detector = it }
+
+    private fun english(): WhisperEngine? =
+        english ?: timed(WhisperEngine.ENGLISH) { WhisperEngine.open(app, WhisperEngine.ENGLISH) }
+            .also { english = it }
+
+    /** A section being built: times in ms from the start of the murmur. */
+    private class Part(val startMs: Long, var endMs: Long, val language: String, var text: String?)
+
+    /**
+     * Section by section: finds the speech, tells English from Bengali for every ~30 s of it,
+     * transcribes the English parts and keeps Bengali parts as placeholders for later.
+     */
     private suspend fun transcribe(entry: Entry) {
         val id = entry.id
         dao.setTranscriptStatus(id, TranscriptStatus.RUNNING)
         Transcription.setProgress(id, 0)
         val started = System.currentTimeMillis()
+        val forced = entry.language.takeIf { entry.languageByUser }
+        val fallback = forced ?: dao.lastLanguage() ?: Languages.ENGLISH
+        val totalSamples = (entry.durationMs * AudioDecoder.SAMPLE_RATE / 1000).coerceAtLeast(1)
+        val parts = mutableListOf<Part>()
+        var doneSamples = 0L
+        var detectMs = 0L
+        var transcribeMs = 0L
+        var failed = false
+
+        fun progress(chunk: FloatArray, fraction: Float) = Transcription.setProgress(
+            id, ((doneSamples + chunk.size * fraction) * 100 / totalSamples).toInt().coerceIn(0, 99),
+        )
+
         try {
-            val language = if (entry.languageByUser && entry.language != null) entry.language else detectLanguage(entry)
-            dao.setLanguage(id, language)
-            if (language !in Languages.TRANSCRIBABLE) {
-                dao.setTranscript(id, null, TranscriptStatus.LANGUAGE_UNAVAILABLE)
-                removeTextFile(id) // an earlier transcript, if the language was changed
-                return
-            }
-            val engine = engine(WhisperEngine.ENGLISH)
-            if (engine == null) {
-                dao.setTranscript(id, null, TranscriptStatus.FAILED)
-                return
-            }
-
-            val totalSamples = (entry.durationMs * AudioDecoder.SAMPLE_RATE / 1000).coerceAtLeast(1)
-            var doneSamples = 0L
-            val segments = mutableListOf<String>()
-            var failed = false
-
+            var decodeStarted = System.currentTimeMillis()
             AudioDecoder(app, MurmurStorage.uri(app, entry.audioPath)).decode { chunk ->
-                val speech = voice?.speech(chunk) ?: chunk
-                if (speech.isEmpty()) { // nobody spoke in this stretch
+                Log.i(TAG, "Entry $id: decoded ${chunk.size / AudioDecoder.SAMPLE_RATE} s of audio in ${System.currentTimeMillis() - decodeStarted} ms")
+                val offsetMs = doneSamples * 1000 / AudioDecoder.SAMPLE_RATE
+                val chunkSeconds = chunk.size.toFloat() / AudioDecoder.SAMPLE_RATE
+
+                // 1. Where the speech is.
+                val vadStarted = System.currentTimeMillis()
+                val segments = voice?.segments(chunk) ?: listOf(Segment(0f, chunkSeconds))
+                Log.i(TAG, "Entry $id: voice detection on ${chunkSeconds.toInt()} s in ${System.currentTimeMillis() - vadStarted} ms, ${segments.size} segments")
+                if (segments.isEmpty()) {
                     doneSamples += chunk.size
                     return@decode true
                 }
-                val result = engine.transcribe(speech, language) { percent ->
-                    val overall = (doneSamples + chunk.size * percent / 100) * 100 / totalSamples
-                    Transcription.setProgress(id, overall.toInt().coerceIn(0, 99))
+
+                // 2. The language of each window of up to 30 s of speech.
+                val windows = Speech.windows(segments)
+                val detected = windows.mapIndexed { i, window ->
+                    if (forced != null || window.speechSeconds < Languages.MIN_SPEECH_SECONDS) return@mapIndexed forced
+                    val t = System.currentTimeMillis()
+                    val probabilities = detector()?.detectLanguage(Speech.stitch(chunk, window.segments), Languages.SPOKEN)
+                    val ms = System.currentTimeMillis() - t
+                    detectMs += ms
+                    Languages.decide(probabilities).also {
+                        Log.i(TAG, "Entry $id: window ${i + 1}/${windows.size} (${"%.1f".format(window.speechSeconds)} s of speech): $probabilities -> ${it ?: "unsure"} in $ms ms")
+                    }
                 }
-                if (result == null) {
-                    failed = true
-                    return@decode false
+                val languages = Languages.smooth(detected, parts.lastOrNull()?.language, fallback)
+                progress(chunk, 0.2f)
+
+                // 3. Consecutive windows in the same language form a section; transcribe the English ones.
+                val groups = mutableListOf<Pair<String, MutableList<Window>>>()
+                windows.forEachIndexed { i, w ->
+                    if (groups.lastOrNull()?.first == languages[i]) groups.last().second += w
+                    else groups += languages[i] to mutableListOf(w)
                 }
-                segments += result
+                val speechTotal = windows.sumOf { it.speechSeconds.toDouble() }.toFloat()
+                var speechDone = 0f
+                for ((language, group) in groups) {
+                    val groupSegments = group.flatMap { it.segments }
+                    val groupSpeech = group.sumOf { it.speechSeconds.toDouble() }.toFloat()
+                    var text: String? = null
+                    if (language in Languages.TRANSCRIBABLE) {
+                        val engine = english()
+                        if (engine == null) {
+                            failed = true
+                            return@decode false
+                        }
+                        val t = System.currentTimeMillis()
+                        val result = engine.transcribe(Speech.stitch(chunk, groupSegments), language) { percent ->
+                            progress(chunk, 0.2f + 0.8f * (speechDone + groupSpeech * percent / 100) / speechTotal)
+                        }
+                        if (result == null) {
+                            failed = true
+                            return@decode false
+                        }
+                        val ms = System.currentTimeMillis() - t
+                        transcribeMs += ms
+                        text = tidy(result)
+                        Log.i(TAG, "Entry $id: transcribed ${"%.1f".format(groupSpeech)} s of $language speech in $ms ms")
+                    }
+                    speechDone += groupSpeech
+                    val startMs = offsetMs + (groupSegments.first().start * 1000).toLong()
+                    val endMs = offsetMs + (groupSegments.last().end * 1000).toLong()
+                    val previous = parts.lastOrNull()
+                    if (previous != null && previous.language == language) { // continues across chunks
+                        previous.endMs = endMs
+                        previous.text = listOfNotNull(previous.text, text).joinToString(" ").ifEmpty { null }
+                    } else {
+                        parts += Part(startMs, endMs, language, text)
+                    }
+                }
                 doneSamples += chunk.size
+                decodeStarted = System.currentTimeMillis()
                 true
             }
 
@@ -151,14 +210,12 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
                 dao.setTranscript(id, null, TranscriptStatus.FAILED)
                 return
             }
-            val text = tidy(segments)
-            Log.i(TAG, "Entry $id: ${entry.durationMs} ms of audio in ${System.currentTimeMillis() - started} ms")
-            if (text.isEmpty()) {
-                dao.setTranscript(id, null, TranscriptStatus.EMPTY)
-            } else {
-                dao.setTranscript(id, text, TranscriptStatus.DONE)
-                saveBesideAudio(id, text)
-            }
+            save(entry, parts, forced)
+            Log.i(
+                TAG,
+                "Entry $id: ${entry.durationMs} ms of audio in ${System.currentTimeMillis() - started} ms " +
+                    "(language detection $detectMs ms, transcription $transcribeMs ms)",
+            )
         } catch (e: CancellationException) {
             dao.setTranscriptStatus(id, TranscriptStatus.PENDING) // stopped by the system; try again later
             throw e
@@ -170,34 +227,42 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
         }
     }
 
-    /**
-     * English or Bengali, from the first 30 s of speech, using the small multilingual model.
-     * Falls back to the latest murmur's language (or English) when it can't tell.
-     */
-    private suspend fun detectLanguage(entry: Entry): String {
-        val fallback = dao.lastLanguage() ?: Languages.ENGLISH
-        var opening: FloatArray? = null
-        AudioDecoder(app, MurmurStorage.uri(app, entry.audioPath), chunkSeconds = DETECT_SECONDS).decode {
-            opening = it
-            false // the first chunk is all we need
+    /** Stores the sections, the readable transcript and its .txt, and the murmur's main language. */
+    private suspend fun save(entry: Entry, parts: List<Part>, forced: String?) {
+        val id = entry.id
+        dao.replaceSections(id, parts.mapIndexed { i, p -> TranscriptSection(id, i, p.startMs, p.endMs, p.language, p.text) })
+        val main = forced ?: parts.groupBy { it.language }
+            .maxByOrNull { (_, ps) -> ps.sumOf { it.endMs - it.startMs } }?.key
+        if (main != null) dao.setLanguage(id, main)
+
+        val hasText = parts.any { !it.text.isNullOrBlank() }
+        val untranscribed = parts.any { it.language !in Languages.TRANSCRIBABLE }
+        when {
+            hasText -> {
+                val text = render(parts)
+                dao.setTranscript(id, text, TranscriptStatus.DONE)
+                saveBesideAudio(id, text)
+            }
+            untranscribed -> {
+                dao.setTranscript(id, null, TranscriptStatus.LANGUAGE_UNAVAILABLE)
+                removeTextFile(id)
+            }
+            else -> {
+                dao.setTranscript(id, null, TranscriptStatus.EMPTY)
+                removeTextFile(id)
+            }
         }
-        val audio = opening ?: return fallback
-        val found = voice?.speech(audio) ?: Languages.speechOnly(audio)
-        val speech = found.copyOf(minOf(found.size, 30 * AudioDecoder.SAMPLE_RATE))
-        val seconds = speech.size.toFloat() / AudioDecoder.SAMPLE_RATE
-        if (seconds < Languages.MIN_SPEECH_SECONDS) {
-            Log.i(TAG, "Entry ${entry.id}: only ${"%.1f".format(seconds)} s of speech, assuming $fallback")
-            return fallback
-        }
-        val started = System.currentTimeMillis()
-        val probabilities = engine(WhisperEngine.LANGUAGE_ID)?.detectLanguage(speech, Languages.SPOKEN)
-        val language = Languages.decide(probabilities, fallback)
-        Log.i(
-            TAG,
-            "Entry ${entry.id}: language $language from $probabilities " +
-                "(${"%.1f".format(seconds)} s of speech, ${System.currentTimeMillis() - started} ms)",
-        )
-        return language
+    }
+
+    /** Plain-text transcript: English text, with a note where a Bengali part isn't transcribed yet. */
+    private fun render(parts: List<Part>): String = parts.mapNotNull { p ->
+        if (p.language in Languages.TRANSCRIBABLE) p.text?.takeIf { it.isNotBlank() }
+        else "[${Languages.name(p.language)}, ${clock(p.startMs)}–${clock(p.endMs)}, not transcribed yet]"
+    }.joinToString("\n\n")
+
+    private fun <T> timed(what: String, block: () -> T): T {
+        val t = System.currentTimeMillis()
+        return block().also { Log.i(TAG, "Loaded $what in ${System.currentTimeMillis() - t} ms") }
     }
 
     /** Writes the transcript as a .txt with the same name as the audio in Documents/Murmur. */
@@ -249,8 +314,11 @@ class TranscriptionWorker(context: Context, params: WorkerParameters) : Coroutin
         const val CHANNEL_ID = "transcription"
         const val NOTIFICATION_ID = 2
 
-        /** Audio decoded for language detection: 30 s of speech plus room for pauses. */
-        const val DETECT_SECONDS = 45
+        /** m:ss, or h:mm:ss for long murmurs. */
+        fun clock(ms: Long): String {
+            val s = ms / 1000
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        }
 
         /** Whisper's segments joined into flowing text. */
         fun tidy(segments: List<String>): String =

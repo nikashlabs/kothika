@@ -9,10 +9,7 @@ import android.net.Uri
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.sin
 
 /**
  * Decodes a recording to the 16 kHz mono float samples Whisper needs, handing them over in
@@ -59,8 +56,37 @@ internal class AudioDecoder(
         var floatPcm = false
         val chunker = Chunker(chunkSeconds * SAMPLE_RATE, onChunk)
         val info = MediaCodec.BufferInfo()
-        var inputDone = false
+        var stopped = false // the caller asked to stop early
+        try {
+            decodeLoop(extractor, codec, info, onOutput = { buffer, isLast ->
+                val samples = resampler.processPcm(buffer, info.offset, info.size, channels, floatPcm)
+                if (!chunker.add(samples)) stopped = true
+                !stopped && !isLast
+            }, onFormat = { out ->
+                channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                resampler.close()
+                resampler = Resampler(out.getInteger(MediaFormat.KEY_SAMPLE_RATE), SAMPLE_RATE)
+                floatPcm = out.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                    out.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+            })
+            if (!stopped) chunker.finish()
+        } finally {
+            resampler.close()
+        }
+    }
 
+    /**
+     * Feeds the extractor's samples to the codec and hands each decoded buffer to [onOutput],
+     * until it returns false. Calls [onFormat] when the output format is known or changes.
+     */
+    private suspend fun decodeLoop(
+        extractor: MediaExtractor,
+        codec: MediaCodec,
+        info: MediaCodec.BufferInfo,
+        onOutput: suspend (buffer: java.nio.ByteBuffer, isLast: Boolean) -> Boolean,
+        onFormat: (MediaFormat) -> Unit,
+    ) {
+        var inputDone = false
         while (true) {
             coroutineContext.ensureActive()
             if (!inputDone) {
@@ -79,50 +105,21 @@ internal class AudioDecoder(
 
             val index = codec.dequeueOutputBuffer(info, TIMEOUT_US)
             when {
-                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    val out = codec.outputFormat
-                    channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    resampler = Resampler(out.getInteger(MediaFormat.KEY_SAMPLE_RATE), SAMPLE_RATE)
-                    floatPcm = out.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
-                        out.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
-                }
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> onFormat(codec.outputFormat)
                 index >= 0 -> {
                     val buffer = codec.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
                     buffer.position(info.offset)
                     buffer.limit(info.offset + info.size)
-                    val mono = toMono(buffer, channels, floatPcm)
-                    codec.releaseOutputBuffer(index, false)
-                    if (!chunker.add(resampler.process(mono))) return
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    val isLast = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    val more = try {
+                        onOutput(buffer, isLast)
+                    } finally {
+                        codec.releaseOutputBuffer(index, false)
+                    }
+                    if (!more) return
                 }
             }
         }
-        chunker.finish()
-    }
-
-    private fun toMono(buffer: java.nio.ByteBuffer, channels: Int, floatPcm: Boolean): FloatArray {
-        val frames: Int
-        val mono: FloatArray
-        if (floatPcm) {
-            val f = buffer.asFloatBuffer()
-            frames = f.remaining() / channels
-            mono = FloatArray(frames)
-            for (i in 0 until frames) {
-                var sum = 0f
-                for (c in 0 until channels) sum += f.get()
-                mono[i] = sum / channels
-            }
-        } else {
-            val s = buffer.asShortBuffer()
-            frames = s.remaining() / channels
-            mono = FloatArray(frames)
-            for (i in 0 until frames) {
-                var sum = 0f
-                for (c in 0 until channels) sum += s.get()
-                mono[i] = sum / channels / 32768f
-            }
-        }
-        return mono
     }
 
     /** Collects samples and emits chunks of about [limit] samples, split at a quiet point. */
@@ -176,60 +173,20 @@ internal class AudioDecoder(
 }
 
 /**
- * Streaming sample-rate converter (polyphase windowed-sinc low-pass), e.g. 44.1 kHz → 16 kHz.
- * The low-pass removes everything above the new Nyquist frequency so it doesn't fold back as noise.
+ * Streaming sample-rate converter (polyphase windowed-sinc low-pass), e.g. 44.1 kHz → 16 kHz,
+ * in native code: it's a tight loop that runs far faster there. [close] when done.
  */
-internal class Resampler(inRate: Int, outRate: Int, private val taps: Int = 64) {
-    private val up: Int
-    private val down: Int
+internal class Resampler(inRate: Int, outRate: Int, taps: Int = 64) : AutoCloseable {
     private val passthrough = inRate == outRate
+    private val handle = if (passthrough) 0L else WhisperNative.resamplerNew(inRate, outRate, taps)
 
-    /** Coefficients for phase p are filter[p + up * k], k in 0 until taps. */
-    private val filter: FloatArray
-    private var history = FloatArray(taps)
-    private var t: Long
+    fun process(input: FloatArray): FloatArray = if (passthrough) input else WhisperNative.resamplerProcess(handle, input)
 
-    init {
-        val g = gcd(inRate, outRate)
-        up = outRate / g
-        down = inRate / g
-        val n = up * taps
-        val cutoff = 0.5 / max(up, down) * 0.95 // cycles per upsampled sample
-        filter = FloatArray(n) { j ->
-            val x = j - (n - 1) / 2.0
-            val sinc = if (x == 0.0) 1.0 else sin(2 * PI * cutoff * x) / (2 * PI * cutoff * x)
-            val window = 0.5 - 0.5 * cos(2 * PI * j / (n - 1))
-            (2 * cutoff * sinc * window * up).toFloat()
-        }
-        t = (taps - 1).toLong() * up
+    /** Decoder output (interleaved PCM in a direct buffer) to mono at the new rate, in one pass. */
+    fun processPcm(buffer: java.nio.ByteBuffer, offset: Int, size: Int, channels: Int, isFloat: Boolean): FloatArray =
+        WhisperNative.resamplerProcessPcm(handle, buffer, offset, size, channels, isFloat)
+
+    override fun close() {
+        if (handle != 0L) WhisperNative.resamplerFree(handle)
     }
-
-    fun process(input: FloatArray): FloatArray {
-        if (passthrough) return input
-        val buf = FloatArray(history.size + input.size)
-        history.copyInto(buf)
-        input.copyInto(buf, history.size)
-
-        val out = FloatArray(((buf.size.toLong() * up - t) / down + 1).coerceAtLeast(0).toInt())
-        var count = 0
-        while (t / up < buf.size) {
-            val phase = (t % up).toInt()
-            val center = (t / up).toInt()
-            var sum = 0f
-            var k = 0
-            while (k < taps) {
-                sum += filter[phase + up * k] * buf[center - k]
-                k++
-            }
-            out[count++] = sum
-            t += down
-        }
-        // Keep the last [taps] samples as history for the next call.
-        val drop = buf.size - taps
-        history = buf.copyOfRange(drop, buf.size)
-        t -= drop.toLong() * up
-        return if (count == out.size) out else out.copyOf(count)
-    }
-
-    private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 }

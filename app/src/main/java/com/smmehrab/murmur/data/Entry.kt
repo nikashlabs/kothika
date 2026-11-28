@@ -35,7 +35,7 @@ data class Entry(
     val transcriptStatus: TranscriptStatus = TranscriptStatus.PENDING,
     /** The transcript's `.txt` copy beside the audio, if written. */
     @ColumnInfo(name = "transcript_path") val transcriptPath: String? = null,
-    /** Spoken language as a code ("en", "bn"): detected, or chosen by the user. */
+    /** Main spoken language ("en", "bn"): detected (most speech), or chosen by the user for all of it. */
     val language: String? = null,
     /** True if the user picked [language]; then it isn't detected again. */
     @ColumnInfo(name = "language_by_user", defaultValue = "0") val languageByUser: Boolean = false,

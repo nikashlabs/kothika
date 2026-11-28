@@ -67,7 +67,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.smmehrab.murmur.MurmurApp
 import com.smmehrab.murmur.data.Entry
+import com.smmehrab.murmur.data.TranscriptSection
 import com.smmehrab.murmur.data.TranscriptStatus
+import androidx.compose.ui.text.font.FontStyle
 import com.smmehrab.murmur.transcription.Languages
 import com.smmehrab.murmur.transcription.Transcription
 import androidx.compose.foundation.layout.ColumnScope
@@ -266,8 +268,11 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
             Spacer(Modifier.height(48.dp))
 
             val progress by Transcription.progress.collectAsStateWithLifecycle()
+            val sections by remember(entryId) { app.database.entryDao().observeSections(entryId) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
             TranscriptionSection(
                 entry = current,
+                sections = sections,
                 percent = progress[current.id],
                 onRetry = { app.appScope.launch { Transcription.retry(app, app.database.entryDao(), current.id) } },
                 onChangeLanguage = { language ->
@@ -376,17 +381,34 @@ private fun TitleBlock(
 @Composable
 private fun TranscriptionSection(
     entry: Entry,
+    sections: List<TranscriptSection>,
     percent: Int?,
     onRetry: () -> Unit,
-    onChangeLanguage: (String) -> Unit,
+    onChangeLanguage: (String?) -> Unit,
 ) {
-    val transcript = entry.transcript
     val running = percent != null
-    if (entry.transcriptStatus == TranscriptStatus.DONE && transcript != null && !running) {
+    if (entry.transcriptStatus == TranscriptStatus.DONE && !running) {
         SelectionContainer {
-            Text(transcript, style = MurmurTheme.type.body, modifier = Modifier.fillMaxWidth())
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (sections.isEmpty()) {
+                    // Transcribed before sections existed.
+                    Text(entry.transcript.orEmpty(), style = MurmurTheme.type.body, modifier = Modifier.fillMaxWidth())
+                }
+                for (section in sections) {
+                    if (section.text != null) {
+                        Text(section.text, style = MurmurTheme.type.body, modifier = Modifier.fillMaxWidth())
+                    } else if (section.language !in Languages.TRANSCRIBABLE) {
+                        Text(
+                            "${Languages.name(section.language)}, ${clock(section.startMs)}–${clock(section.endMs)}: " +
+                                "transcription coming soon",
+                            style = MurmurTheme.type.body.copy(fontStyle = FontStyle.Italic),
+                            color = MurmurTheme.colors.textMuted,
+                        )
+                    }
+                }
+            }
         }
-        LanguageLabel(entry.language, onChangeLanguage)
+        LanguageLabel(entry, sections, onChangeLanguage)
         return
     }
     if (entry.transcriptStatus == TranscriptStatus.LANGUAGE_UNAVAILABLE && !running) {
@@ -445,23 +467,53 @@ private fun StatusBox(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** "English · Change": the detected language, and a way to redo the transcript in the other one. */
+/**
+ * "English · Change" or "72% English, 28% Bengali · Change". Change redoes the transcript all in
+ * one language, or back to detecting it section by section.
+ */
 @Composable
-private fun LanguageLabel(language: String?, onChangeLanguage: (String) -> Unit) {
-    if (language == null) return
+private fun LanguageLabel(entry: Entry, sections: List<TranscriptSection>, onChangeLanguage: (String?) -> Unit) {
+    val byLanguage = sections.groupBy { it.language }.mapValues { (_, list) -> list.sumOf { it.endMs - it.startMs } }
+    val total = byLanguage.values.sum()
+    val summary = when {
+        byLanguage.size > 1 && total > 0 -> byLanguage.entries.sortedByDescending { it.value }
+            .joinToString(", ") { (language, ms) -> "${ms * 100 / total}% ${Languages.name(language)}" }
+        else -> Languages.name(entry.language ?: byLanguage.keys.firstOrNull() ?: return)
+    } + if (entry.languageByUser) " (set by you)" else ""
+
+    var menuOpen by remember { mutableStateOf(false) }
     Spacer(Modifier.height(12.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(Languages.name(language), style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
+        Text(summary, style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
         Text(" · ", style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
-        Text(
-            "Change",
-            style = MurmurTheme.type.caption,
-            color = MurmurTheme.colors.text,
-            modifier = Modifier
-                .clickable(onClickLabel = "Transcribe as ${Languages.name(Languages.other(language))}") {
-                    onChangeLanguage(Languages.other(language))
+        Box {
+            Text(
+                "Change",
+                style = MurmurTheme.type.caption,
+                color = MurmurTheme.colors.text,
+                modifier = Modifier
+                    .clickable(onClickLabel = "Change transcript language") { menuOpen = true }
+                    .padding(vertical = 8.dp),
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                val choices = listOf<Pair<String?, String>>(null to "Detect automatically") +
+                    Languages.SPOKEN.map { it to "All ${Languages.name(it)}" }
+                for ((language, label) in choices) {
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            menuOpen = false
+                            onChangeLanguage(language)
+                        },
+                    )
                 }
-                .padding(vertical = 8.dp),
-        )
+            }
+        }
     }
+}
+
+/** m:ss, or h:mm:ss for long murmurs. */
+private fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

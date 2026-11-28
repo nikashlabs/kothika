@@ -3,6 +3,7 @@ package com.smmehrab.murmur.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -60,6 +61,25 @@ interface EntryDao {
     /** A transcription cut short by the app closing goes back in the queue. */
     @Query("UPDATE entries SET transcript_status = 'PENDING' WHERE transcript_status = 'RUNNING'")
     suspend fun requeueInterruptedTranscriptions()
+
+    @Query("SELECT * FROM transcript_sections WHERE entry_id = :id ORDER BY position")
+    fun observeSections(id: Long): Flow<List<TranscriptSection>>
+
+    @Insert
+    suspend fun insertSections(sections: List<TranscriptSection>)
+
+    @Query("DELETE FROM transcript_sections WHERE entry_id = :id")
+    suspend fun deleteSections(id: Long)
+
+    @Transaction
+    suspend fun replaceSections(id: Long, sections: List<TranscriptSection>) {
+        deleteSections(id)
+        insertSections(sections)
+    }
+
+    /** Back to detecting the language automatically, and transcribe again. */
+    @Query("UPDATE entries SET language = NULL, language_by_user = 0, transcript_status = 'PENDING' WHERE id = :id")
+    suspend fun detectLanguageAgain(id: Long)
 
     @Insert
     suspend fun insert(entry: Entry): Long

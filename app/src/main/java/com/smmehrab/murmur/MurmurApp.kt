@@ -50,6 +50,7 @@ class MurmurApp : Application() {
         appScope.launch {
             MurmurStorage.delete(this@MurmurApp, entry.audioPath)
             entry.transcriptPath?.let { MurmurStorage.delete(this@MurmurApp, it) }
+            database.entryDao().deleteSections(entry.id)
             database.entryDao().delete(entry.id)
         }
     }

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -46,9 +47,110 @@ jstring new_string(JNIEnv * env, const std::string & utf8) {
     return result;
 }
 
+// Streaming sample-rate converter (polyphase windowed-sinc low-pass), e.g. 44.1 kHz -> 16 kHz.
+// The low-pass removes everything above the new Nyquist frequency so it doesn't fold back as noise.
+struct Resampler {
+    int up, down, taps;
+    std::vector<float> filter;  // coefficients for phase p: filter[p + up * k], k < taps
+    std::vector<float> history; // last [taps] input samples
+    long long t;                // next output position, in upsampled units from history[0]
+
+    Resampler(int in_rate, int out_rate, int taps_) : taps(taps_), history(taps_, 0.0f) {
+        int a = in_rate, b = out_rate;
+        while (b != 0) { int r = a % b; a = b; b = r; }
+        up = out_rate / a;
+        down = in_rate / a;
+        int n = up * taps;
+        double cutoff = 0.5 / std::max(up, down) * 0.95; // cycles per upsampled sample
+        filter.resize(n);
+        for (int j = 0; j < n; j++) {
+            double x = j - (n - 1) / 2.0;
+            double sinc = x == 0 ? 1.0 : std::sin(2 * M_PI * cutoff * x) / (2 * M_PI * cutoff * x);
+            double window = 0.5 - 0.5 * std::cos(2 * M_PI * j / (n - 1));
+            filter[j] = (float) (2 * cutoff * sinc * window * up);
+        }
+        t = (long long) (taps - 1) * up;
+    }
+
+    std::vector<float> process(const float * input, int count) {
+        std::vector<float> buf(history.size() + count);
+        std::copy(history.begin(), history.end(), buf.begin());
+        std::copy(input, input + count, buf.begin() + history.size());
+        std::vector<float> out;
+        out.reserve((size_t) ((buf.size() * (long long) up - t) / down + 1));
+        const long long size = (long long) buf.size();
+        while (t / up < size) {
+            int phase = (int) (t % up);
+            long long center = t / up;
+            const float * h = filter.data() + phase;
+            const float * x = buf.data() + center;
+            float sum = 0;
+            for (int k = 0; k < taps; k++) sum += h[up * k] * x[-k];
+            out.push_back(sum);
+            t += down;
+        }
+        long long drop = size - taps;
+        std::copy(buf.end() - taps, buf.end(), history.begin());
+        t -= drop * up;
+        return out;
+    }
+};
+
 } // namespace
 
 extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerNew(JNIEnv *, jobject, jint in_rate, jint out_rate, jint taps) {
+    return (jlong) new Resampler(in_rate, out_rate, taps);
+}
+
+JNIEXPORT void JNICALL
+Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerFree(JNIEnv *, jobject, jlong ptr) {
+    delete (Resampler *) ptr;
+}
+
+// Decoder output straight from its (direct) buffer: interleaved 16-bit or float PCM is mixed
+// down to mono and resampled in one pass.
+JNIEXPORT jfloatArray JNICALL
+Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcessPcm(
+        JNIEnv * env, jobject, jlong ptr, jobject buffer, jint offset, jint size, jint channels, jboolean is_float) {
+    auto * base = (const uint8_t *) env->GetDirectBufferAddress(buffer);
+    if (base == nullptr || channels <= 0) return env->NewFloatArray(0);
+    const uint8_t * data = base + offset;
+    int frames = size / (channels * (is_float ? 4 : 2));
+    std::vector<float> mono(frames);
+    if (is_float) {
+        const auto * f = (const float *) data;
+        for (int i = 0; i < frames; i++) {
+            float sum = 0;
+            for (int c = 0; c < channels; c++) sum += f[i * channels + c];
+            mono[i] = sum / channels;
+        }
+    } else {
+        const auto * p = (const int16_t *) data;
+        for (int i = 0; i < frames; i++) {
+            float sum = 0;
+            for (int c = 0; c < channels; c++) sum += p[i * channels + c];
+            mono[i] = sum / channels / 32768.0f;
+        }
+    }
+    std::vector<float> out = ptr != 0 ? ((Resampler *) ptr)->process(mono.data(), frames) : mono;
+    jfloatArray result = env->NewFloatArray((jsize) out.size());
+    env->SetFloatArrayRegion(result, 0, (jsize) out.size(), out.data());
+    return result;
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcess(JNIEnv * env, jobject, jlong ptr, jfloatArray input) {
+    jsize n = env->GetArrayLength(input);
+    std::vector<float> in(n);
+    env->GetFloatArrayRegion(input, 0, n, in.data());
+    std::vector<float> out = ((Resampler *) ptr)->process(in.data(), n);
+    jfloatArray result = env->NewFloatArray((jsize) out.size());
+    env->SetFloatArrayRegion(result, 0, (jsize) out.size(), out.data());
+    return result;
+}
 
 JNIEXPORT void JNICALL
 Java_com_smmehrab_murmur_transcription_WhisperNative_loadBackends(JNIEnv * env, jobject, jstring dir) {
@@ -113,36 +215,28 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_vadFree(JNIEnv *, jobject, 
     if (vad != 0) whisper_vad_free((whisper_vad_context *) vad);
 }
 
-// Only the speech in [samples]: segments joined with a short silence between them, as
-// whisper.cpp does internally. Empty if nobody spoke. Null on failure.
+// Speech segments in [samples] as [start0, end0, start1, end1, ...] in seconds. Empty if nobody
+// spoke; null on failure.
 JNIEXPORT jfloatArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_vadSpeech(JNIEnv * env, jobject, jlong vad_ptr, jfloatArray samples) {
+Java_com_smmehrab_murmur_transcription_WhisperNative_vadSegments(JNIEnv * env, jobject, jlong vad_ptr, jfloatArray samples) {
     auto * vad = (whisper_vad_context *) vad_ptr;
     jsize n = env->GetArrayLength(samples);
     std::vector<float> pcm(n);
     env->GetFloatArrayRegion(samples, 0, n, pcm.data());
 
-    whisper_vad_params params = whisper_vad_default_params();
-    whisper_vad_segments * segments = whisper_vad_segments_from_samples(vad, params, pcm.data(), n);
+    whisper_vad_segments * segments = whisper_vad_segments_from_samples(vad, whisper_vad_default_params(), pcm.data(), n);
     if (segments == nullptr) return nullptr;
-
-    const int rate = WHISPER_SAMPLE_RATE;
-    const int overlap = (int) (params.samples_overlap * rate);
-    const int gap = rate / 10; // 100 ms of silence between segments
-    std::vector<float> speech;
     int count = whisper_vad_segments_n_segments(segments);
+    std::vector<float> times(2 * count);
     for (int i = 0; i < count; i++) {
-        // Times are in hundredths of a second.
-        int start = std::min((int) (whisper_vad_segments_get_segment_t0(segments, i) * rate / 100), n);
-        int end = std::min((int) (whisper_vad_segments_get_segment_t1(segments, i) * rate / 100) + (i < count - 1 ? overlap : 0), n);
-        if (end <= start) continue;
-        if (!speech.empty()) speech.insert(speech.end(), gap, 0.0f);
-        speech.insert(speech.end(), pcm.begin() + start, pcm.begin() + end);
+        // whisper.cpp reports hundredths of a second.
+        times[2 * i] = whisper_vad_segments_get_segment_t0(segments, i) / 100.0f;
+        times[2 * i + 1] = whisper_vad_segments_get_segment_t1(segments, i) / 100.0f;
     }
     whisper_vad_free_segments(segments);
 
-    jfloatArray result = env->NewFloatArray((jsize) speech.size());
-    env->SetFloatArrayRegion(result, 0, (jsize) speech.size(), speech.data());
+    jfloatArray result = env->NewFloatArray((jsize) times.size());
+    env->SetFloatArrayRegion(result, 0, (jsize) times.size(), times.data());
     return result;
 }
 
@@ -156,6 +250,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_detectLanguage(
     jsize n = env->GetArrayLength(samples);
     std::vector<float> pcm(n);
     env->GetFloatArrayRegion(samples, 0, n, pcm.data());
+    whisper_reset_timings(ctx);
     if (whisper_pcm_to_mel(ctx, pcm.data(), (int) pcm.size(), threads) != 0) return nullptr;
 
     std::vector<float> all(whisper_lang_max_id() + 1);
@@ -172,6 +267,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_detectLanguage(
         sum += picked[i];
     }
     for (auto & p : picked) p = sum > 0 ? p / sum : 1.0f / count;
+    whisper_print_timings(ctx);
 
     jfloatArray result = env->NewFloatArray(count);
     env->SetFloatArrayRegion(result, 0, count, picked.data());
@@ -218,6 +314,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_transcribe(
     env->GetFloatArrayRegion(samples, 0, n, pcm.data());
 
     LOGI("Transcribing %d samples with %d threads", (int) pcm.size(), threads);
+    whisper_reset_timings(ctx);
     int rc = whisper_full(ctx, params, pcm.data(), (int) pcm.size());
     whisper_print_timings(ctx);
     if (rc != 0 || job->cancelled) {

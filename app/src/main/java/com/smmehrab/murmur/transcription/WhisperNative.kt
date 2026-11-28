@@ -30,12 +30,27 @@ internal object WhisperNative {
         vadModelPath: String?,
     ): Array<String>?
 
+    /** Sample-rate converter (see [Resampler]). */
+    external fun resamplerNew(inRate: Int, outRate: Int, taps: Int): Long
+    external fun resamplerFree(resampler: Long)
+    external fun resamplerProcess(resampler: Long, input: FloatArray): FloatArray
+
+    /** Mixes decoder output (direct [buffer], interleaved PCM) to mono and resamples it; 0 = no resampling. */
+    external fun resamplerProcessPcm(
+        resampler: Long,
+        buffer: java.nio.ByteBuffer,
+        offset: Int,
+        size: Int,
+        channels: Int,
+        isFloat: Boolean,
+    ): FloatArray
+
     /** Voice detection model (Silero); returns a handle, or 0 on failure. */
     external fun vadInit(modelPath: String): Long
     external fun vadFree(vad: Long)
 
-    /** Only the speech in 16 kHz [samples], stitched together. Empty if none; null on failure. */
-    external fun vadSpeech(vad: Long, samples: FloatArray): FloatArray?
+    /** Speech in 16 kHz [samples] as [start0, end0, start1, end1, …] seconds. Empty if none; null on failure. */
+    external fun vadSegments(vad: Long, samples: FloatArray): FloatArray?
 
     /**
      * How likely each of [codes] (e.g. "en", "bn") is the language in [samples] (16 kHz, first

@@ -1,7 +1,5 @@
 package com.smmehrab.murmur.transcription
 
-import kotlin.math.sqrt
-
 /** The languages Murmur listens for, and how it decides which one a murmur is in. */
 object Languages {
     const val ENGLISH = "en"
@@ -28,37 +26,23 @@ object Languages {
     /** The winner must be at least this likely, or we fall back to the usual language. */
     internal const val MIN_CONFIDENCE = 0.65f
 
-    /** Picks the language from detection [probabilities], or [fallback] if too unsure. */
-    internal fun decide(probabilities: Map<String, Float>?, fallback: String): String {
-        val best = probabilities?.maxByOrNull { it.value } ?: return fallback
-        return if (best.value >= MIN_CONFIDENCE) best.key else fallback
+    /** The language from detection [probabilities], or null if too unsure to say. */
+    internal fun decide(probabilities: Map<String, Float>?): String? {
+        val best = probabilities?.maxByOrNull { it.value } ?: return null
+        return if (best.value >= MIN_CONFIDENCE) best.key else null
     }
 
     /**
-     * Keeps only the parts of [samples] (16 kHz) loud enough to be speech, up to [maxSeconds].
-     * Detection looks at the first 30 s, which shouldn't be spent on silence.
+     * Fills in windows whose language is unknown (null): from the window before (or [before],
+     * the language just ahead of these windows), else the one after, else [fallback].
      */
-    internal fun speechOnly(samples: FloatArray, maxSeconds: Int = 30): FloatArray {
-        val window = AudioDecoder.SAMPLE_RATE / 10 // 100 ms
-        val windows = samples.size / window
-        if (windows == 0) return samples
-        val rms = FloatArray(windows) { w ->
-            var sum = 0.0
-            for (i in w * window until (w + 1) * window) sum += samples[i] * samples[i]
-            sqrt(sum / window).toFloat()
+    internal fun smooth(languages: List<String?>, before: String?, fallback: String): List<String> {
+        val out = languages.toMutableList()
+        var last = before
+        for (i in out.indices) {
+            if (out[i] == null) out[i] = last else last = out[i]
         }
-        // Quiet relative to the loudest part, with a floor for near-silent recordings.
-        val threshold = maxOf(0.005f, (rms.maxOrNull() ?: 0f) * 0.1f)
-        val limit = maxSeconds * AudioDecoder.SAMPLE_RATE
-        val out = FloatArray(minOf(samples.size, limit))
-        var size = 0
-        for (w in 0 until windows) {
-            if (rms[w] < threshold) continue
-            val n = minOf(window, limit - size)
-            samples.copyInto(out, size, w * window, w * window + n)
-            size += n
-            if (size >= limit) break
-        }
-        return out.copyOf(size)
+        val next = out.firstOrNull { it != null }
+        return out.map { it ?: next ?: fallback }
     }
 }
