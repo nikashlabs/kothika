@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(murmur_whisper C CXX)
+project(kothika_whisper C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -25,5 +25,5 @@ add_compile_definitions(NDEBUG)
 
 add_subdirectory(${WHISPER_DIR} whisper.cpp)
 
-add_library(murmur_whisper SHARED whisper_jni.cpp)
-target_link_libraries(murmur_whisper PRIVATE whisper ggml log)
+add_library(kothika_whisper SHARED whisper_jni.cpp)
+target_link_libraries(kothika_whisper PRIVATE whisper ggml log)

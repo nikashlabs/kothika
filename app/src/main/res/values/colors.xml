@@ -1,6 +1,6 @@
 <resources>
     <!-- Bone and ink, for what Compose can't reach (window, splash, launcher icon).
          Mirrors ui/theme/Theme.kt; values-night swaps them. -->
-    <color name="murmur_bg">#FFEFEDE6</color>
-    <color name="murmur_primary">#FF1C1D1F</color>
+    <color name="brand_bg">#FFEFEDE6</color>
+    <color name="brand_primary">#FF1C1D1F</color>
 </resources>

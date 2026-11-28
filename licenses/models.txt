@@ -1,4 +1,4 @@
-Speech models bundled with Murmur (downloaded by the build, see app/build.gradle.kts)
+Speech models bundled with Kothika (downloaded by the build, see app/build.gradle.kts)
 
 Whisper (ggml-base.en-q5_1.bin, ggml-tiny-q5_1.bin)
   OpenAI Whisper, https://github.com/openai/whisper

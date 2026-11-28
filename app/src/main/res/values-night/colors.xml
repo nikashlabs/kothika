@@ -1,4 +1,4 @@
 <resources>
-    <color name="murmur_bg">#FF1C1D1F</color>
-    <color name="murmur_primary">#FFEFEDE6</color>
+    <color name="brand_bg">#FF1C1D1F</color>
+    <color name="brand_primary">#FFEFEDE6</color>
 </resources>

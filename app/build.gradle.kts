@@ -9,17 +9,17 @@ plugins {
 }
 
 android {
-    namespace = "com.smmehrab.murmur"
+    namespace = "com.smmehrab.kothika"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "com.smmehrab.murmur"
+        applicationId = "com.smmehrab.kothika"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         ndk {
             // 64-bit ARM phones, plus x86_64 for the emulator.
@@ -39,7 +39,7 @@ android {
     packaging {
         // Extract native libraries to disk: ggml picks its best CPU variant by scanning that folder.
         jniLibs.useLegacyPackaging = true
-        // A different speech engine that ships with whisper.cpp; Murmur doesn't use it.
+        // A different speech engine that ships with whisper.cpp; Kothika doesn't use it.
         jniLibs.excludes += "**/libparakeet.so"
     }
 

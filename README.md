@@ -1,4 +1,6 @@
-# Murmur
+# Kothika
+
+**Kothika: Voice Journal.** Think out loud. Everything stays on your phone.
 
 A minimal voice journal for Android. Tap, speak, tap — saved.
 
@@ -9,9 +11,9 @@ Everything stays on your device. No account, no cloud.
 - Tap anywhere to record, tap to pause, hold to finish; the circle reacts to your voice.
 - Entries saved with a timestamp title.
 - Swipe up for the list (by month): rename, delete, play back.
-- Going back mid-recording keeps it as a draft; reopen to carry on (also after a crash).
-- Finished murmurs are saved to `Documents/Murmur/`, dated by when they were finished. Renaming a murmur renames its file.
-- Each murmur is transcribed on the phone (whisper.cpp), saved beside the audio as a `.txt`. The language is detected first: English is transcribed; Bengali is recognised and comes in a later version.
+- Going back mid-recording keeps it as a draft; reopen to carry on (also after a crash). While paused, Discard throws it away (with Undo).
+- Finished entries are saved to `Documents/Kothika/`, dated by when they were finished. Renaming an entry renames its file.
+- Each entry is transcribed on the phone (whisper.cpp), saved beside the audio as a `.txt`. The language is detected first: English is transcribed; Bengali is recognised and comes in a later version.
 - Light and dark themes follow the system.
 
 ## Requirements
@@ -34,8 +36,6 @@ Or open the project in Android Studio and press **Run**.
 ## Tech
 
 Kotlin · Jetpack Compose · Room · Media3 · AudioRecord + MediaCodec · WorkManager · whisper.cpp (NDK)
-
-See [PLAN.md](PLAN.md) for scope.
 
 Font: [Figtree](https://github.com/erikdkennedy/figtree), SIL Open Font License 1.1 ([licenses/Figtree-OFL.txt](licenses/Figtree-OFL.txt)).
 Speech: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT ([licenses/whisper.cpp-MIT.txt](licenses/whisper.cpp-MIT.txt)); Whisper and Silero VAD models, MIT ([licenses/models.txt](licenses/models.txt)).

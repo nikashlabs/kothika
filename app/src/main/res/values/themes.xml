@@ -1,6 +1,6 @@
 <resources>
     <!-- The window background doubles as the splash background. -->
-    <style name="Theme.Murmur" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/murmur_bg</item>
+    <style name="Theme.Kothika" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/brand_bg</item>
     </style>
 </resources>

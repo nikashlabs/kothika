@@ -1,4 +1,4 @@
-// JNI bridge between Murmur and whisper.cpp. Kept deliberately small: load a model, transcribe
+// JNI bridge between Kothika and whisper.cpp. Kept deliberately small: load a model, transcribe
 // 16 kHz mono float samples, report progress and allow cancelling. No callbacks into the JVM;
 // Kotlin polls progress and sets the cancel flag.
 
@@ -103,19 +103,19 @@ struct Resampler {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerNew(JNIEnv *, jobject, jint in_rate, jint out_rate, jint taps) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_resamplerNew(JNIEnv *, jobject, jint in_rate, jint out_rate, jint taps) {
     return (jlong) new Resampler(in_rate, out_rate, taps);
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerFree(JNIEnv *, jobject, jlong ptr) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_resamplerFree(JNIEnv *, jobject, jlong ptr) {
     delete (Resampler *) ptr;
 }
 
 // Decoder output straight from its (direct) buffer: interleaved 16-bit or float PCM is mixed
 // down to mono and resampled in one pass.
 JNIEXPORT jfloatArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcessPcm(
+Java_com_smmehrab_kothika_transcription_WhisperNative_resamplerProcessPcm(
         JNIEnv * env, jobject, jlong ptr, jobject buffer, jint offset, jint size, jint channels, jboolean is_float) {
     auto * base = (const uint8_t *) env->GetDirectBufferAddress(buffer);
     if (base == nullptr || channels <= 0) return env->NewFloatArray(0);
@@ -144,7 +144,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcessPcm(
 }
 
 JNIEXPORT jfloatArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcess(JNIEnv * env, jobject, jlong ptr, jfloatArray input) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_resamplerProcess(JNIEnv * env, jobject, jlong ptr, jfloatArray input) {
     jsize n = env->GetArrayLength(input);
     std::vector<float> in(n);
     env->GetFloatArrayRegion(input, 0, n, in.data());
@@ -155,7 +155,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_resamplerProcess(JNIEnv * e
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_loadBackends(JNIEnv * env, jobject, jstring dir) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_loadBackends(JNIEnv * env, jobject, jstring dir) {
     // whisper.cpp and ggml log to stderr, which Android drops; send it to logcat instead.
     whisper_log_set([](ggml_log_level level, const char * text, void *) {
         if (level >= GGML_LOG_LEVEL_INFO) __android_log_write(level >= GGML_LOG_LEVEL_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "whisper", text);
@@ -166,7 +166,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_loadBackends(JNIEnv * env, 
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_initContext(JNIEnv * env, jobject, jstring model_path) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_initContext(JNIEnv * env, jobject, jstring model_path) {
     std::string path = to_string(env, model_path);
     whisper_context_params params = whisper_context_default_params();
     params.use_gpu = false;
@@ -176,27 +176,27 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_initContext(JNIEnv * env, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_freeContext(JNIEnv *, jobject, jlong ctx) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_freeContext(JNIEnv *, jobject, jlong ctx) {
     if (ctx != 0) whisper_free((whisper_context *) ctx);
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_newJob(JNIEnv *, jobject) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_newJob(JNIEnv *, jobject) {
     return (jlong) new Job();
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_freeJob(JNIEnv *, jobject, jlong job) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_freeJob(JNIEnv *, jobject, jlong job) {
     delete (Job *) job;
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_cancel(JNIEnv *, jobject, jlong job) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_cancel(JNIEnv *, jobject, jlong job) {
     ((Job *) job)->cancelled = true;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_progress(JNIEnv *, jobject, jlong job) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_progress(JNIEnv *, jobject, jlong job) {
     return ((Job *) job)->progress.load();
 }
 
@@ -204,7 +204,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_progress(JNIEnv *, jobject,
 // 4 threads for a model so small that starting them for every 32 ms slice costs far more than
 // the work itself. With one thread it takes milliseconds.
 JNIEXPORT jlong JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_vadInit(JNIEnv * env, jobject, jstring model_path) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_vadInit(JNIEnv * env, jobject, jstring model_path) {
     std::string path = to_string(env, model_path);
     whisper_vad_context_params params = whisper_vad_default_context_params();
     params.n_threads = 1;
@@ -213,14 +213,14 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_vadInit(JNIEnv * env, jobje
 }
 
 JNIEXPORT void JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_vadFree(JNIEnv *, jobject, jlong vad) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_vadFree(JNIEnv *, jobject, jlong vad) {
     if (vad != 0) whisper_vad_free((whisper_vad_context *) vad);
 }
 
 // Speech segments in [samples] as [start0, end0, start1, end1, ...] in seconds. Empty if nobody
 // spoke; null on failure.
 JNIEXPORT jfloatArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_vadSegments(JNIEnv * env, jobject, jlong vad_ptr, jfloatArray samples) {
+Java_com_smmehrab_kothika_transcription_WhisperNative_vadSegments(JNIEnv * env, jobject, jlong vad_ptr, jfloatArray samples) {
     auto * vad = (whisper_vad_context *) vad_ptr;
     jsize n = env->GetArrayLength(samples);
     std::vector<float> pcm(n);
@@ -246,7 +246,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_vadSegments(JNIEnv * env, j
 // (up to 30 s), from a multilingual model. Only the listed languages are compared, renormalised
 // to sum to 1. Null on failure.
 JNIEXPORT jfloatArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_detectLanguage(
+Java_com_smmehrab_kothika_transcription_WhisperNative_detectLanguage(
         JNIEnv * env, jobject, jlong ctx_ptr, jfloatArray samples, jint threads, jobjectArray codes) {
     auto * ctx = (whisper_context *) ctx_ptr;
     jsize n = env->GetArrayLength(samples);
@@ -278,7 +278,7 @@ Java_com_smmehrab_murmur_transcription_WhisperNative_detectLanguage(
 
 // Returns the transcript as segments (roughly sentences), or null if it failed or was cancelled.
 JNIEXPORT jobjectArray JNICALL
-Java_com_smmehrab_murmur_transcription_WhisperNative_transcribe(
+Java_com_smmehrab_kothika_transcription_WhisperNative_transcribe(
         JNIEnv * env, jobject, jlong ctx_ptr, jlong job_ptr, jfloatArray samples,
         jint threads, jstring language, jstring vad_model_path) {
     auto * ctx = (whisper_context *) ctx_ptr;
