@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 12+ always shows a launch screen: keep it blank, in the colour the app opens on. -->
+    <style name="Theme.Murmur" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/murmur_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/murmur_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+    </style>
+</resources>
