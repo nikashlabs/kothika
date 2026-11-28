@@ -70,6 +70,12 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // Release-optimised, but debug-signed: installs over a debug build without losing data.
+        create("preview") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
