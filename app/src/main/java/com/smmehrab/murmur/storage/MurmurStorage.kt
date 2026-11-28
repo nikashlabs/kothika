@@ -140,6 +140,28 @@ object MurmurStorage {
             null
         }
 
+    /** Saves [text] into Documents/Murmur as `[baseName].txt` (a transcript beside its audio). */
+    fun publishText(context: Context, text: String, baseName: String): String? {
+        val tmp = File.createTempFile("transcript", ".txt", context.cacheDir)
+        return try {
+            tmp.writeText(text)
+            publish(context, tmp, baseName, extension = "txt", mimeType = "text/plain")
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** The file's current name without extension, e.g. "Murmur 2026-11-25 21-37-20". Null if gone. */
+    fun fileBaseName(context: Context, location: String): String? = when {
+        location.startsWith("content://") -> runCatching {
+            context.contentResolver.query(
+                Uri.parse(location), arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null,
+            )?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()?.substringBeforeLast('.')
+        location.startsWith("/") -> File(location).takeIf { it.exists() }?.nameWithoutExtension
+        else -> null
+    }
+
     private fun publishToMediaStore(context: Context, src: File, displayName: String, mimeType: String): String? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {

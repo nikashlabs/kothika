@@ -44,7 +44,7 @@ private val STEPS = listOf(
     "Tap anywhere to start recording.",
     "Tap again to pause, and once more to resume. Going back while recording keeps it as a draft to carry on later.",
     "Press and hold to finish. The murmur is saved right away.",
-    "Swipe up, or tap Murmur at the bottom, to see your murmurs. Tap one to play it.",
+    "Swipe up, or tap Murmur at the bottom, to see your murmurs. Tap one to play it and read its transcript, made on your phone. English for now; Bengali is coming.",
     "Press and hold a murmur to rename it, or swipe it left to delete it. While playing one, the ⋮ menu does both.",
 )
 

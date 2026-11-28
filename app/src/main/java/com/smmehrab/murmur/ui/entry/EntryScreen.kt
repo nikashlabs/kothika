@@ -66,6 +66,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.smmehrab.murmur.MurmurApp
+import com.smmehrab.murmur.data.Entry
+import com.smmehrab.murmur.data.TranscriptStatus
+import com.smmehrab.murmur.transcription.Languages
+import com.smmehrab.murmur.transcription.Transcription
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import com.smmehrab.murmur.ui.formatDuration
 import com.smmehrab.murmur.ui.formatTimestamp
 import kotlinx.coroutines.delay
@@ -257,7 +265,17 @@ fun EntryScreen(entryId: Long, onDeleted: () -> Unit) {
 
             Spacer(Modifier.height(48.dp))
 
-            TranscriptionSection()
+            val progress by Transcription.progress.collectAsStateWithLifecycle()
+            TranscriptionSection(
+                entry = current,
+                percent = progress[current.id],
+                onRetry = { app.appScope.launch { Transcription.retry(app, app.database.entryDao(), current.id) } },
+                onChangeLanguage = { language ->
+                    app.appScope.launch {
+                        Transcription.chooseLanguage(app, app.database.entryDao(), current.id, language)
+                    }
+                },
+            )
         }
     }
 
@@ -351,21 +369,99 @@ private fun TitleBlock(
 }
 
 /** Placeholder until transcription ships (Phase 2). */
+/**
+ * The transcript, or where it's at: waiting, in progress, nothing heard, failed, or in a language
+ * Murmur can't transcribe yet. The language label lets the user correct a wrong detection.
+ */
 @Composable
-private fun TranscriptionSection() {
-    Box(
+private fun TranscriptionSection(
+    entry: Entry,
+    percent: Int?,
+    onRetry: () -> Unit,
+    onChangeLanguage: (String) -> Unit,
+) {
+    val transcript = entry.transcript
+    val running = percent != null
+    if (entry.transcriptStatus == TranscriptStatus.DONE && transcript != null && !running) {
+        SelectionContainer {
+            Text(transcript, style = MurmurTheme.type.body, modifier = Modifier.fillMaxWidth())
+        }
+        LanguageLabel(entry.language, onChangeLanguage)
+        return
+    }
+    if (entry.transcriptStatus == TranscriptStatus.LANGUAGE_UNAVAILABLE && !running) {
+        StatusBox {
+            Text(
+                "${Languages.name(entry.language)} transcription is coming soon.",
+                style = MurmurTheme.type.body,
+                color = MurmurTheme.colors.textMuted,
+            )
+            Spacer(Modifier.height(4.dp))
+            val other = Languages.other(entry.language)
+            TextButton(onClick = { onChangeLanguage(other) }) {
+                Text("It's ${Languages.name(other)}: transcribe it", color = MurmurTheme.colors.primary)
+            }
+        }
+        return
+    }
+    StatusBox {
+        val status = if (running) TranscriptStatus.RUNNING else entry.transcriptStatus
+        val message = when (status) {
+            TranscriptStatus.RUNNING -> if (percent != null && percent > 0) "Transcribing… $percent%" else "Transcribing…"
+            TranscriptStatus.EMPTY -> "No speech found in this murmur."
+            TranscriptStatus.FAILED -> "Couldn't transcribe this murmur."
+            else -> "Waiting to be transcribed"
+        }
+        Text(message, style = MurmurTheme.type.body, color = MurmurTheme.colors.textMuted)
+        if (status == TranscriptStatus.RUNNING) {
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { (percent ?: 0) / 100f },
+                modifier = Modifier.fillMaxWidth(0.6f),
+                color = MurmurTheme.colors.primary,
+                trackColor = MurmurTheme.colors.border,
+                drawStopIndicator = {},
+            )
+        }
+        if (status == TranscriptStatus.FAILED) {
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onRetry) { Text("Try again", color = MurmurTheme.colors.primary) }
+        }
+    }
+}
+
+@Composable
+private fun StatusBox(content: @Composable ColumnScope.() -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 120.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MurmurTheme.colors.surface)
             .padding(20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        content = content,
+    )
+}
+
+/** "English · Change": the detected language, and a way to redo the transcript in the other one. */
+@Composable
+private fun LanguageLabel(language: String?, onChangeLanguage: (String) -> Unit) {
+    if (language == null) return
+    Spacer(Modifier.height(12.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(Languages.name(language), style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
+        Text(" · ", style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
         Text(
-            "Transcription coming soon",
-            style = MurmurTheme.type.body,
-            color = MurmurTheme.colors.textMuted,
+            "Change",
+            style = MurmurTheme.type.caption,
+            color = MurmurTheme.colors.text,
+            modifier = Modifier
+                .clickable(onClickLabel = "Transcribe as ${Languages.name(Languages.other(language))}") {
+                    onChangeLanguage(Languages.other(language))
+                }
+                .padding(vertical = 8.dp),
         )
     }
 }

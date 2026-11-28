@@ -11,12 +11,15 @@ Everything stays on your device. No account, no cloud.
 - Swipe up for the list (by month): rename, delete, play back.
 - Going back mid-recording keeps it as a draft; reopen to carry on (also after a crash).
 - Finished murmurs are saved to `Documents/Murmur/`, dated by when they were finished. Renaming a murmur renames its file.
+- Each murmur is transcribed on the phone (whisper.cpp), saved beside the audio as a `.txt`. The language is detected first: English is transcribed; Bengali is recognised and comes in a later version.
 - Light and dark themes follow the system.
 
 ## Requirements
 
 - Android 8.0+ (API 26)
-- To build: [Android Studio](https://developer.android.com/studio) (bundled JDK and Android SDK)
+- To build: [Android Studio](https://developer.android.com/studio) (bundled JDK and Android SDK), NDK 29 and CMake 3.31.6 (the build asks for them)
+- Clone with submodules: `git clone --recursive`, or `git submodule update --init` afterwards
+- The first build downloads the speech models (~93 MB) into `models/`
 
 ## Build & run
 
@@ -30,8 +33,9 @@ Or open the project in Android Studio and press **Run**.
 
 ## Tech
 
-Kotlin · Jetpack Compose · Room · Media3 · AudioRecord + MediaCodec
+Kotlin · Jetpack Compose · Room · Media3 · AudioRecord + MediaCodec · WorkManager · whisper.cpp (NDK)
 
 See [PLAN.md](PLAN.md) for scope.
 
 Font: [Figtree](https://github.com/erikdkennedy/figtree), SIL Open Font License 1.1 ([licenses/Figtree-OFL.txt](licenses/Figtree-OFL.txt)).
+Speech: [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT ([licenses/whisper.cpp-MIT.txt](licenses/whisper.cpp-MIT.txt)); Whisper and Silero VAD models, MIT ([licenses/models.txt](licenses/models.txt)).

@@ -7,6 +7,19 @@ import androidx.room.PrimaryKey
 
 enum class EntryStatus { RECORDING, DRAFT, COMPLETE }
 
+enum class TranscriptStatus {
+    /** Waiting its turn. */
+    PENDING,
+    RUNNING,
+    DONE,
+    /** Nothing was said, or nothing could be made out. */
+    EMPTY,
+    FAILED,
+
+    /** Spoken in a language Murmur can't transcribe yet (Bengali, for now). */
+    LANGUAGE_UNAVAILABLE,
+}
+
 @Entity(tableName = "entries", indices = [Index("created_at")])
 data class Entry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -14,7 +27,16 @@ data class Entry(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "duration_ms") val durationMs: Long,
-    /** Relative to the app's recordings folder. */
+    /** Where the audio is; see [com.smmehrab.murmur.storage.MurmurStorage]. */
     @ColumnInfo(name = "audio_path") val audioPath: String,
     val status: EntryStatus,
+    val transcript: String? = null,
+    @ColumnInfo(name = "transcript_status", defaultValue = "PENDING")
+    val transcriptStatus: TranscriptStatus = TranscriptStatus.PENDING,
+    /** The transcript's `.txt` copy beside the audio, if written. */
+    @ColumnInfo(name = "transcript_path") val transcriptPath: String? = null,
+    /** Spoken language as a code ("en", "bn"): detected, or chosen by the user. */
+    val language: String? = null,
+    /** True if the user picked [language]; then it isn't detected again. */
+    @ColumnInfo(name = "language_by_user", defaultValue = "0") val languageByUser: Boolean = false,
 )

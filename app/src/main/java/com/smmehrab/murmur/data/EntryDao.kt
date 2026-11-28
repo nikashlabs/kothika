@@ -30,6 +30,37 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE status = 'COMPLETE' AND (audio_path LIKE 'content://%' OR audio_path LIKE '/%')")
     suspend fun completedInSharedFolder(): List<Entry>
 
+    /** Next murmur to transcribe, newest first: that's the one most likely being looked at. */
+    @Query("SELECT * FROM entries WHERE status = 'COMPLETE' AND transcript_status = 'PENDING' ORDER BY created_at DESC LIMIT 1")
+    suspend fun nextToTranscribe(): Entry?
+
+    @Query("SELECT COUNT(*) FROM entries WHERE status = 'COMPLETE' AND transcript_status = 'PENDING'")
+    suspend fun pendingTranscriptions(): Int
+
+    @Query("UPDATE entries SET transcript_status = :status WHERE id = :id")
+    suspend fun setTranscriptStatus(id: Long, status: TranscriptStatus)
+
+    @Query("UPDATE entries SET transcript = :transcript, transcript_status = :status WHERE id = :id")
+    suspend fun setTranscript(id: Long, transcript: String?, status: TranscriptStatus)
+
+    @Query("UPDATE entries SET transcript_path = :path WHERE id = :id")
+    suspend fun setTranscriptPath(id: Long, path: String?)
+
+    @Query("UPDATE entries SET language = :language WHERE id = :id")
+    suspend fun setLanguage(id: Long, language: String)
+
+    /** The user says this murmur is in [language]: transcribe it again as that. */
+    @Query("UPDATE entries SET language = :language, language_by_user = 1, transcript_status = 'PENDING' WHERE id = :id")
+    suspend fun chooseLanguage(id: Long, language: String)
+
+    /** Language of the latest murmur that has one; the best guess when a murmur is too short to tell. */
+    @Query("SELECT language FROM entries WHERE language IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+    suspend fun lastLanguage(): String?
+
+    /** A transcription cut short by the app closing goes back in the queue. */
+    @Query("UPDATE entries SET transcript_status = 'PENDING' WHERE transcript_status = 'RUNNING'")
+    suspend fun requeueInterruptedTranscriptions()
+
     @Insert
     suspend fun insert(entry: Entry): Long
 

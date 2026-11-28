@@ -23,3 +23,6 @@ Thumbs.db
 
 # Release packages
 dist/
+
+# Downloaded speech models (fetched by the build)
+models/

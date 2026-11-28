@@ -6,6 +6,7 @@ import com.smmehrab.murmur.data.Entry
 import com.smmehrab.murmur.data.EntryDao
 import com.smmehrab.murmur.data.EntryStatus
 import com.smmehrab.murmur.storage.MurmurStorage
+import com.smmehrab.murmur.transcription.Transcription
 import com.smmehrab.murmur.ui.formatTimestamp
 import java.io.File
 
@@ -46,18 +47,24 @@ internal object Finalizer {
         // If the shared folder can't be written, keep the M4A privately; it's moved on a later launch.
         val location = shared ?: (entry.audioPath.substringBeforeLast('/') + "/" + m4a.name)
         dao.complete(entry.id, location, durationMs, formatTimestamp(finishedAt), finishedAt)
+        Transcription.enqueue(context)
         raw.delete()
         if (shared != null) m4a.delete()
         return Result.Saved
     }
 
-    /** Renames [entry]'s shared file to match its title. */
+    /** Renames [entry]'s shared files (audio, then its transcript to the same name) to match its title. */
     suspend fun syncFileName(context: Context, dao: EntryDao, entry: Entry) {
         if (MurmurStorage.isPrivate(entry.audioPath)) return
         val moved = MurmurStorage.rename(
             context, entry.audioPath, MurmurStorage.baseName(entry), extension = "m4a", mimeType = "audio/mp4",
         )
         if (moved != null && moved != entry.audioPath) dao.setAudioPath(entry.id, moved)
+        val transcript = entry.transcriptPath ?: return
+        // Follow the audio's actual name, which may have gained a " (1)".
+        val base = MurmurStorage.fileBaseName(context, moved ?: entry.audioPath) ?: return
+        val txt = MurmurStorage.rename(context, transcript, base, extension = "txt", mimeType = "text/plain")
+        if (txt != null && txt != transcript) dao.setTranscriptPath(entry.id, txt)
     }
 
     /** Catches up files of murmurs renamed before file names followed titles. */

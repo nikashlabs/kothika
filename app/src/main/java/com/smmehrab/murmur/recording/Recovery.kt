@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.smmehrab.murmur.data.EntryDao
 import com.smmehrab.murmur.data.EntryStatus
+import com.smmehrab.murmur.transcription.Transcription
 import java.io.File
 
 /**
@@ -48,5 +49,9 @@ object Recovery {
 
         Finalizer.moveToSharedFolder(context, dao)
         Finalizer.syncRenamedFiles(context, dao)
+
+        // Transcribe anything still waiting, including murmurs from before transcription existed.
+        dao.requeueInterruptedTranscriptions()
+        if (dao.pendingTranscriptions() > 0) Transcription.enqueue(context)
     }
 }

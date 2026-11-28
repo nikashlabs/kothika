@@ -30,12 +30,13 @@ class MurmurApp : Application() {
         recovery = appScope.launch { Recovery.run(this@MurmurApp, database.entryDao()) }
     }
 
-    private val renames = Mutex()
+    /** Held while renaming or writing files in Documents/Murmur, so names stay paired. */
+    val fileNames = Mutex()
 
     /** Changes a murmur's title and renames its file in Documents/Murmur to match. */
     fun renameEntry(entry: Entry, title: String) {
         appScope.launch {
-            renames.withLock {
+            fileNames.withLock {
                 val dao = database.entryDao()
                 dao.rename(entry.id, title, System.currentTimeMillis())
                 val current = dao.get(entry.id) ?: return@withLock
@@ -48,6 +49,7 @@ class MurmurApp : Application() {
     fun deleteEntry(entry: Entry) {
         appScope.launch {
             MurmurStorage.delete(this@MurmurApp, entry.audioPath)
+            entry.transcriptPath?.let { MurmurStorage.delete(this@MurmurApp, it) }
             database.entryDao().delete(entry.id)
         }
     }
