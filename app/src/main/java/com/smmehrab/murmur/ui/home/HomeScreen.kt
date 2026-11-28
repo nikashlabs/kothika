@@ -147,8 +147,9 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
             if (undo) app.appScope.launch { Discard.undo(app, app.database.entryDao()) } else Discard.purge(app)
         }
     }
-    LaunchedEffect(recState) {
-        if (recState != RecState.Idle && discarded != null) snackbar.currentSnackbarData?.dismiss()
+    // Also when the list opens: the Undo belongs to the recorder.
+    LaunchedEffect(recState, expanding) {
+        if ((recState != RecState.Idle || expanding) && discarded != null) snackbar.currentSnackbarData?.dismiss()
     }
 
     // Registered later, so it takes priority while the list is open (or opening).
