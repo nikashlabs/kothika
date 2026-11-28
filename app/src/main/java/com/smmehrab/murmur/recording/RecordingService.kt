@@ -58,6 +58,7 @@ class RecordingService : Service() {
                 ACTION_RESUME -> resume()
                 ACTION_STOP -> stop()
                 ACTION_SAVE_DRAFT -> saveDraft()
+                ACTION_DISCARD -> discard()
             }
         }
         return START_NOT_STICKY
@@ -183,6 +184,19 @@ class RecordingService : Service() {
         finish()
     }
 
+    /** Throws away the paused recording, or the draft if nothing is running (Undo can restore it). */
+    private suspend fun discard() {
+        val current = session
+        val target = if (current != null) entry?.copy(durationMs = current.stop()) else dao.drafts().firstOrNull()
+        session = null
+        entry = null
+        if (target != null) {
+            Discard.discard(this, dao, target.copy(status = EntryStatus.DRAFT, updatedAt = System.currentTimeMillis()))
+        }
+        RecorderState.set(RecState.Idle)
+        finish()
+    }
+
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -257,6 +271,7 @@ class RecordingService : Service() {
         private const val ACTION_PAUSE = "com.smmehrab.murmur.PAUSE"
         private const val ACTION_RESUME = "com.smmehrab.murmur.RESUME"
         private const val ACTION_SAVE_DRAFT = "com.smmehrab.murmur.SAVE_DRAFT"
+        private const val ACTION_DISCARD = "com.smmehrab.murmur.DISCARD"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
         private const val MAX_RECORDING_MS = 4 * 60 * 60 * 1000L
@@ -275,6 +290,8 @@ class RecordingService : Service() {
 
         /** Pauses and keeps it as a draft to carry on later. */
         fun saveDraft(context: Context) = send(context, ACTION_SAVE_DRAFT)
+        /** Throws away the paused recording or the draft; see [Discard]. */
+        fun discard(context: Context) = send(context, ACTION_DISCARD)
         fun pause(context: Context) = send(context, ACTION_PAUSE)
         fun resume(context: Context) = send(context, ACTION_RESUME)
 

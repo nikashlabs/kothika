@@ -13,12 +13,14 @@ import java.io.File
  *
  * - A recording cut off by a crash or dead battery becomes a draft you can carry on.
  * - Only one draft can be resumed; older ones (shouldn't happen) are finished.
+ * - Audio set aside by a discard that was never undone is deleted.
  * - Finished murmurs still in private storage are moved to Documents/Murmur.
  */
 object Recovery {
     private const val TAG = "Recovery"
 
     suspend fun run(context: Context, dao: EntryDao) {
+        Discard.purgeLeftovers(context)
         for (entry in dao.unfinished()) {
             val raw = File(context.filesDir, entry.audioPath)
             val now = System.currentTimeMillis()

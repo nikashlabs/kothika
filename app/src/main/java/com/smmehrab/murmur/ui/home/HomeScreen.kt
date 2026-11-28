@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.remember
@@ -68,6 +70,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smmehrab.murmur.MurmurApp
+import com.smmehrab.murmur.recording.Discard
 import com.smmehrab.murmur.recording.RecState
 import com.smmehrab.murmur.storage.MurmurStorage
 import com.smmehrab.murmur.recording.RecorderState
@@ -127,6 +131,24 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
             activity?.finishAndRemoveTask()
         }
     }
+    // "Murmur discarded · Undo". When it goes away, including because a new recording started,
+    // the discarded audio is deleted for good.
+    val app = context.applicationContext as MurmurApp
+    val discarded by Discard.pending.collectAsStateWithLifecycle()
+    val recState by RecorderState.state.collectAsStateWithLifecycle()
+    LaunchedEffect(discarded) {
+        if (discarded == null) return@LaunchedEffect
+        val result = snackbar.showSnackbar("Murmur discarded", actionLabel = "Undo", duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) {
+            app.appScope.launch { Discard.undo(app, app.database.entryDao()) }
+        } else {
+            Discard.purge(app)
+        }
+    }
+    LaunchedEffect(recState) {
+        if (recState != RecState.Idle && discarded != null) snackbar.currentSnackbarData?.dismiss()
+    }
+
     // Registered later, so it takes priority while the list is open (or opening).
     BackHandler(enabled = expanded || expanding) { collapse() }
 
@@ -327,6 +349,15 @@ private fun Recorder(modifier: Modifier = Modifier) {
             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp),
         ) {
             Icon(Icons.Outlined.Info, contentDescription = "About Murmur", tint = MurmurTheme.colors.textMuted)
+        }
+        // Only while paused, so a stray tap during recording can't throw anything away.
+        if (mode == CircleMode.Paused) {
+            TextButton(
+                onClick = { RecordingService.discard(context) },
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp),
+            ) {
+                Text("Discard", style = MurmurTheme.type.caption, color = MurmurTheme.colors.textMuted)
+            }
         }
     }
     if (showInfo) InfoSheet(onDismiss = { showInfo = false })
