@@ -138,11 +138,13 @@ fun HomeScreen(onOpenEntry: (Long) -> Unit) {
     val recState by RecorderState.state.collectAsStateWithLifecycle()
     LaunchedEffect(discarded) {
         if (discarded == null) return@LaunchedEffect
-        val result = snackbar.showSnackbar("Murmur discarded", actionLabel = "Undo", duration = SnackbarDuration.Long)
-        if (result == SnackbarResult.ActionPerformed) {
-            app.appScope.launch { Discard.undo(app, app.database.entryDao()) }
-        } else {
-            Discard.purge(app)
+        var undo = false
+        try {
+            undo = snackbar.showSnackbar("Murmur discarded", actionLabel = "Undo", duration = SnackbarDuration.Long) ==
+                SnackbarResult.ActionPerformed
+        } finally {
+            // Also when the screen goes away (app closed): the process may live on, but the chance to undo doesn't.
+            if (undo) app.appScope.launch { Discard.undo(app, app.database.entryDao()) } else Discard.purge(app)
         }
     }
     LaunchedEffect(recState) {
