@@ -89,20 +89,21 @@ internal class AudioDecoder(
         var inputDone = false
         while (true) {
             coroutineContext.ensureActive()
-            if (!inputDone) {
-                val index = codec.dequeueInputBuffer(TIMEOUT_US)
-                if (index >= 0) {
-                    val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
-                    if (size < 0) {
-                        codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputDone = true
-                    } else {
-                        codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                        extractor.advance()
-                    }
+            // Give the codec every input it will take right now, without waiting...
+            while (!inputDone) {
+                val index = codec.dequeueInputBuffer(0)
+                if (index < 0) break
+                val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+                if (size < 0) {
+                    codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inputDone = true
+                } else {
+                    codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                    extractor.advance()
                 }
             }
 
+            // ...then wait for output only as long as it takes to produce some.
             val index = codec.dequeueOutputBuffer(info, TIMEOUT_US)
             when {
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> onFormat(codec.outputFormat)

@@ -476,8 +476,12 @@ private fun LanguageLabel(entry: Entry, sections: List<TranscriptSection>, onCha
     val byLanguage = sections.groupBy { it.language }.mapValues { (_, list) -> list.sumOf { it.endMs - it.startMs } }
     val total = byLanguage.values.sum()
     val summary = when {
-        byLanguage.size > 1 && total > 0 -> byLanguage.entries.sortedByDescending { it.value }
-            .joinToString(", ") { (language, ms) -> "${ms * 100 / total}% ${Languages.name(language)}" }
+        byLanguage.size > 1 && total > 0 -> {
+            val sorted = byLanguage.entries.sortedByDescending { it.value }
+            val percents = sorted.map { (it.value * 100 + total / 2) / total }.toMutableList()
+            percents[percents.lastIndex] = 100 - percents.dropLast(1).sum() // so they add up to 100
+            sorted.zip(percents).joinToString(", ") { (e, p) -> "$p% ${Languages.name(e.key)}" }
+        }
         else -> Languages.name(entry.language ?: byLanguage.keys.firstOrNull() ?: return)
     } + if (entry.languageByUser) " (set by you)" else ""
 

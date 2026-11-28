@@ -77,8 +77,10 @@ struct Resampler {
         std::copy(history.begin(), history.end(), buf.begin());
         std::copy(input, input + count, buf.begin() + history.size());
         std::vector<float> out;
-        out.reserve((size_t) ((buf.size() * (long long) up - t) / down + 1));
         const long long size = (long long) buf.size();
+        // Signed maths: with little or no new input (the empty end-of-stream buffer) this is <= 0.
+        const long long expected = (size * up - t) / down + 1;
+        if (expected > 0) out.reserve((size_t) expected);
         while (t / up < size) {
             int phase = (int) (t % up);
             long long center = t / up;
